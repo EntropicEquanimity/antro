@@ -1,0 +1,6 @@
+/antro.exe
+/bin/
+/data/
+*.db
+*.log
+.env
