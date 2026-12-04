@@ -25,10 +25,12 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/events"
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/id"
+	"github.com/EntropicEquanimity/antro/internal/launcher"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
+	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
 	"github.com/EntropicEquanimity/antro/internal/vault"
 	"github.com/EntropicEquanimity/antro/internal/version"
@@ -47,6 +49,7 @@ type App struct {
 	Quota     *quota.Meter
 	Accounts  *accounts.Service
 	Uploads   *uploads.Runner
+	Updates   *update.Service
 	Handler   http.Handler
 	logFile   io.Closer
 	work      context.Context // background work (uploads, sync); ends on shutdown
@@ -54,6 +57,7 @@ type App struct {
 	quit      chan struct{} // closed by Stop or Restart
 	quitOnce  sync.Once
 	restart   atomic.Bool
+	afterStop func() error
 	closeOnce sync.Once
 }
 
@@ -120,14 +124,32 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 
 	a.Uploads = uploads.NewRunner(a.work, a.Accounts, a.Platforms, a.Store, a.Clock, a.Bus, a.Log)
 
+	exe, _ := launcher.Exe()
+	a.Updates = update.New(update.Options{
+		Version: version.Version,
+		Source:  update.GitHubReleases{Repo: cfg.Update.Repo, APIBase: cfg.Update.APIBase},
+		Files:   update.Files{Exe: exe},
+		Store:   a.Store, Vault: a.Vault, Clock: a.Clock, Log: a.Log,
+		DataDir: cfg.Data.Dir,
+		DBPath:  filepath.Join(cfg.Data.Dir, "antro.db"),
+		Backup:  a.Store.BackupTo,
+		Busy:    a.uploadsBusy,
+		Smoke: func(ctx context.Context, exe string) (string, error) {
+			out, err := launcher.Command(ctx, exe, "version").CombinedOutput()
+			return string(out), err
+		},
+		Restart: a.RestartThen,
+	}, cfg.Update.Repo)
+
 	apps := []httpapi.AppDef{{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle}}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
-		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps)}})
+		Notice: a.notice,
+		Data:   map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
@@ -156,7 +178,33 @@ func (a *App) Stop() { a.quitOnce.Do(func() { close(a.quit) }) }
 
 // Restart is Stop, and RestartRequested reports true afterwards so the caller
 // starts a fresh copy once this one has let go of the port and database.
-func (a *App) Restart() { a.restart.Store(true); a.Stop() }
+func (a *App) Restart() { a.RestartThen(nil) }
+
+// RestartThen is Restart; fn, if not nil, runs after antro has closed its
+// files and before the fresh copy starts (used by rollback).
+func (a *App) RestartThen(fn func() error) {
+	a.afterStop = fn
+	a.restart.Store(true)
+	a.Stop()
+}
+
+// RunAfterStop runs the function given to RestartThen, if any. Call it after
+// Close.
+func (a *App) RunAfterStop() error {
+	if a.afterStop == nil {
+		return nil
+	}
+	return a.afterStop()
+}
+
+func (a *App) uploadsBusy() bool {
+	for _, j := range a.Uploads.List() {
+		if j.State == uploads.Queued || j.State == uploads.Uploading {
+			return true
+		}
+	}
+	return false
+}
 
 // RestartRequested reports whether Restart was called.
 func (a *App) RestartRequested() bool { return a.restart.Load() }
@@ -177,7 +225,7 @@ func listen(port int, wait time.Duration) (net.Listener, error) {
 // Serve runs the HTTP server until ctx is cancelled or Stop is called, then
 // shuts down gracefully. ready, if not nil, is called once the port is listening.
 func (a *App) Serve(ctx context.Context, ready func()) error {
-	ln, err := listen(a.Cfg.Server.Port, 10*time.Second)
+	ln, err := listen(a.Cfg.Server.Port, 30*time.Second)
 	if err != nil {
 		return fmt.Errorf("port %d: %w (is antro already running?)", a.Cfg.Server.Port, err)
 	}
@@ -187,6 +235,8 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
 	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
+	a.Updates.Started(a.work)
+	go a.Updates.Run(a.work)
 	if ready != nil {
 		ready()
 	}
@@ -232,4 +282,18 @@ func (a *App) close() {
 	if a.logFile != nil {
 		a.logFile.Close()
 	}
+}
+
+// notice is the header link shown on every page when an update waits for
+// the person.
+func (a *App) notice(ctx context.Context) (string, string) {
+	st := a.Updates.Status(ctx)
+	if st.Ready != "" && st.Mode == update.Ask {
+		return "antro " + st.Ready + " is ready · Install", "/settings"
+	}
+	return "", ""
+}
+
+func (a *App) settingsPage(r *http.Request) (any, error) {
+	return a.Updates.Status(r.Context()), nil
 }

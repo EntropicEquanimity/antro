@@ -39,6 +39,7 @@ type Deps struct {
 	Location  *time.Location // antro's time zone, for local times in requests
 	System    SystemControl  // stop and restart; nil leaves them out
 	MediaDir  string         // where dropped files are stored; empty leaves POST /media out
+	Updates   UpdateService  // self-update; nil leaves /update out
 }
 
 // New returns the root handler.
@@ -57,6 +58,7 @@ func New(d Deps) http.Handler {
 	d.mountAccounts(mux)
 	d.mountSystem(mux)
 	d.mountMedia(mux)
+	d.mountUpdate(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})

@@ -10,6 +10,7 @@
 <header class="top">
   <div class="logo"><span class="logo-mark">▶</span>antro <span class="ver">{{.Version}}</span></div>
   <div class="grow"></div>
+  {{if .Notice}}<a class="pill notice" href="{{.NoticeHref}}"><i class="dot ok"></i>{{.Notice}}</a>{{end}}
   <span class="pill"><i class="dot idle"></i>No agents connected yet</span>
   <button class="btn ghost small" id="sys-restart" title="Stop antro and start it again">Restart</button>
   <button class="btn ghost small" id="sys-quit" title="Stop antro until you start it again">Quit</button>
@@ -42,6 +43,7 @@
       <ol class="steps">
         <li class="done">M0 · App shell, database, secret vault</li>
         <li class="done">M1 · YouTube: connect, upload, schedule</li>
+        <li class="done">U1 · Self-update from GitHub releases</li>
         <li>M2 · Content, posts, create flow, confirm</li>
         <li>M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
         <li>M3 · Instagram and Facebook</li>

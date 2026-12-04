@@ -1,0 +1,63 @@
+<section class="card" id="updates">
+  <h2>Updates</h2>
+  <dl class="kv">
+    <dt>This version</dt><dd>{{.Current}}{{if .Dev}} <span class="muted small">(a local build: it doesn't update itself)</span>{{end}}</dd>
+    <dt>Updates from</dt><dd>GitHub releases of <code>{{.Repo}}</code></dd>
+    <dt>Last check</dt><dd>{{if .LastCheck.IsZero}}Not yet{{else}}{{local .LastCheck}}{{end}}</dd>
+    <dt>Latest release</dt><dd>{{if .Latest}}{{.Latest.Version}}{{if .Available}} <span class="badge ok">New</span>{{else}} <span class="muted small">(you're up to date)</span>{{end}}{{else if not .LastCheck.IsZero}}{{if not .LastError}}No release published yet{{else}}–{{end}}{{else}}–{{end}}</dd>
+  </dl>
+  {{if .LastError}}<p class="err small">Last check failed: {{.LastError}}</p>{{end}}
+  {{if .Busy}}<p class="small muted">Now: {{.Busy}}…</p>{{end}}
+  {{if .Waiting}}<p class="small muted">{{.Ready}} is downloaded and {{.Waiting}}.</p>{{end}}
+
+  {{if .Ready}}
+  <div class="banner ok-banner">antro {{.Ready}} is downloaded and checked. Installing restarts antro (a few seconds); uploads in progress pause and resume.
+    <div class="row"><button class="btn primary" id="upd-install">Install now</button></div>
+  </div>
+  {{end}}
+  {{if and .Latest .Available .Latest.Notes}}
+  <details class="notes"><summary>What's new in {{.Latest.Version}}</summary><pre>{{.Latest.Notes}}</pre></details>
+  {{end}}
+
+  <div class="row">
+    <button class="btn" id="upd-check"{{if or .Dev (not .HasToken)}} disabled{{end}}>Check now</button>
+    {{if .CanRollback}}<button class="btn ghost" id="upd-rollback">Roll back to {{.RollbackTo}}</button>{{end}}
+    <span class="form-msg small" id="upd-msg"></span>
+  </div>
+
+  <h3>When to install</h3>
+  <form id="upd-mode">
+    <label class="inline"><input type="radio" name="mode" value="auto"{{if eq .Mode "auto"}} checked{{end}}> <span><b>Automatically</b> when antro is idle (no upload in progress)</span></label>
+    <label class="inline"><input type="radio" name="mode" value="ask"{{if eq .Mode "ask"}} checked{{end}}> <span><b>Ask me first</b>: download, then wait for "Install now"</span></label>
+    <label class="inline"><input type="radio" name="mode" value="off"{{if eq .Mode "off"}} checked{{end}}> <span><b>Off</b>: don't check</span></label>
+    <label class="inline"><input type="checkbox" name="pre"{{if .Prerelease}} checked{{end}}> <span>Include pre-releases (tags like v0.3.0-beta.1)</span></label>
+  </form>
+  <p class="small muted">antro checks a minute after it starts and then every 6 hours. Before installing it backs up the database. The previous version is kept for 10 minutes after an update, so you can roll back.</p>
+
+  <h3>GitHub token {{if .HasToken}}<span class="badge ok">Saved</span>{{else}}<span class="badge warn">Needed</span>{{end}}</h3>
+  {{if not .HasToken}}
+  <ol class="howto">
+    <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
+    <li>Name it "antro updates", pick the longest expiry, and under <b>Repository access</b> choose <b>Only select repositories</b> → <code>{{.Repo}}</code>.</li>
+    <li>Under <b>Permissions → Repository permissions</b> set <b>Contents</b> to <b>Read-only</b>. Nothing else.</li>
+    <li>Generate the token and paste it here. antro checks it with GitHub and stores it encrypted.</li>
+  </ol>
+  {{end}}
+  <form id="upd-token" class="{{if .HasToken}}hidden{{end}}">
+    <div class="row"><input type="password" name="token" placeholder="github_pat_…" autocomplete="off" required><button class="btn primary" type="submit">Save token</button></div>
+    <p class="form-msg small"></p>
+  </form>
+  {{if .HasToken}}<p class="small"><button class="link" id="upd-token-replace">Replace token</button> · <button class="link" id="upd-token-remove">Remove token</button></p>{{end}}
+
+  {{if .History}}
+  <h3>History</h3>
+  <ul class="history">
+    {{range .History}}<li><span class="muted small">{{local .At}}</span> {{.Kind}} {{.From}} → {{.To}}{{if .Note}} <span class="muted small">({{.Note}})</span>{{end}}</li>{{end}}
+  </ul>
+  {{end}}
+</section>
+
+<section class="card empty">
+  <p class="muted">Time zone, storage, notifications and backups arrive in <b>M7</b>.</p>
+</section>
+<script src="/static/settings.js" defer></script>
