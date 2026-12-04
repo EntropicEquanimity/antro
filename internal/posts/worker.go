@@ -132,6 +132,7 @@ func (w *worker) step(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	s.autoApprove(ctx)
 	due, err := s.due(ctx)
 	if err != nil {
 		s.o.Log.Warn("release worker", "err", err)

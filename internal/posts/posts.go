@@ -32,6 +32,7 @@ type Options struct {
 	Bus       events.Bus
 	Log       *slog.Logger
 	Location  *time.Location // the person's time zone, for plans and messages
+	Rules     RuleSource     // release rules for agent submissions; nil = every submission waits for the person
 	// PerPlatform and Total cap simultaneous uploads (docs/SPEC.md §8).
 	PerPlatform, Total int
 	// Retries are the waits before automatic retries of a network or server
@@ -88,6 +89,7 @@ func refuse(code, format string, a ...any) error {
 
 // DraftFields is the editable part of a post.
 type DraftFields struct {
+	Rationale *string // an agent's reason for the post, shown to the person
 	Title     *string        // nil = unchanged; "" = use the item's title
 	Caption   *string        // nil = unchanged; "" = use the item's description
 	Settings  map[string]any // merged into the post's settings; a nil value removes a key
@@ -100,6 +102,9 @@ func (s *Service) Create(ctx context.Context, itemID, accountID string, f DraftF
 	item, err := s.o.Store.Content().Get(ctx, itemID)
 	if err != nil {
 		return store.Post{}, err
+	}
+	if IsAgent(actor) && item.CreatedBy == ActorPerson {
+		return store.Post{}, refuse("person_item", "This item was made by the person; agents can't add posts to it.")
 	}
 	acct, err := s.o.Store.Accounts().Get(ctx, accountID)
 	if err != nil {
@@ -145,6 +150,9 @@ func apply(p *store.Post, f DraftFields, hold platform.Hold) {
 	if f.Caption != nil {
 		p.Caption = *f.Caption
 	}
+	if f.Rationale != nil {
+		p.Rationale = strings.TrimSpace(*f.Rationale)
+	}
 	if p.Settings == nil {
 		p.Settings = map[string]any{}
 	}
@@ -185,6 +193,10 @@ func (s *Service) Update(ctx context.Context, postID string, f DraftFields, acto
 		return p, err
 	}
 	switch {
+	case IsAgent(actor) && p.CreatedBy == ActorPerson:
+		return p, refuse("person_post", "This post was made by the person; agents can read it but not change it.")
+	case IsAgent(actor) && !AgentEditable(p.State):
+		return p, refuse("not_editable", "A post that is %s can't be changed by an agent. Withdraw it first if it is waiting for approval.", strings.ToLower(Labels[p.State]))
 	case Editable(p.State):
 	case p.State == ScheduledPlatform || p.State == Published:
 		if f.ReleaseAt != nil && p.State == Published {
@@ -216,7 +228,10 @@ func (s *Service) Delete(ctx context.Context, postID, actor string) error {
 	if err != nil {
 		return err
 	}
-	if p.State != Draft && p.State != Cancelled && p.State != Failed || p.PlatformPostID != "" {
+	if IsAgent(actor) && (p.CreatedBy == ActorPerson || !AgentEditable(p.State)) {
+		return refuse("not_removable", "Agents can only remove their own drafts.")
+	}
+	if p.State != Draft && p.State != Cancelled && p.State != Failed && p.State != Vetoed || p.PlatformPostID != "" {
 		return refuse("not_removable", "Only drafts that were never uploaded can be removed. Cancel it instead.")
 	}
 	if err := s.o.Store.Posts().Delete(ctx, postID); err != nil {
