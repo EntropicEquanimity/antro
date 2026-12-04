@@ -127,7 +127,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	exe, _ := launcher.Exe()
 	a.Updates = update.New(update.Options{
 		Version: version.Version,
-		Source:  update.GitHubReleases{Repo: cfg.Update.Repo, APIBase: cfg.Update.APIBase},
+		Source:  update.GitHubReleases{Repo: cfg.Update.Repo, APIBase: cfg.Update.APIBase, TagPrefix: cfg.Update.TagPrefix},
 		Files:   update.Files{Exe: exe},
 		Store:   a.Store, Vault: a.Vault, Clock: a.Clock, Log: a.Log,
 		DataDir: cfg.Data.Dir,

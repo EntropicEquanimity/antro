@@ -69,5 +69,8 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           # Private PR links in the notes would 404 there; keep the text.
           sed -E 's#https://github.com/[^ )]+##g' dist/notes.md > dist/public-notes.md
-          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
-            --repo "$RELEASES_REPO" --title "antro $GITHUB_REF_NAME" --notes-file dist/public-notes.md $pre
+          # The releases repo is shared by antro and its offshoots, so tags
+          # carry the app: v0.2.0 here becomes antro-v0.2.0 there, and no app
+          # claims the repo's "Latest" badge.
+          gh release create "antro-$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo "$RELEASES_REPO" --title "antro $GITHUB_REF_NAME" --notes-file dist/public-notes.md --latest=false $pre
