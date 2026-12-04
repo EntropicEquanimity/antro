@@ -102,7 +102,7 @@ func (f *fakeGitHub) publish(tag string, pre bool, body, sum string) {
 		sum = hex.EncodeToString(h[:])
 	}
 	f.assets[id+1] = []byte(sum + "  antro.exe\n")
-	rel := map[string]any{"tag_name": tag, "prerelease": pre, "body": "notes for " + tag, "html_url": "https://example/" + tag,
+	rel := map[string]any{"tag_name": "antro-" + tag, "prerelease": pre, "body": "notes for " + tag, "html_url": "https://example/" + tag,
 		"assets": []map[string]any{{"id": id, "name": "antro.exe", "size": len(body)}, {"id": id + 1, "name": "SHA256SUMS", "size": len(f.assets[id+1])}}}
 	f.releases = append([]map[string]any{rel}, f.releases...)
 }
@@ -136,7 +136,7 @@ func newRig(t *testing.T, gh *fakeGitHub, ver string) *rig {
 	r := &rig{files: Files{Exe: exe}, dataDir: dir, db: db}
 	srv := gh.server(t)
 	r.svc = New(Options{
-		Version: ver, Source: GitHubReleases{Repo: "owner/antro", APIBase: srv.URL}, Files: r.files,
+		Version: ver, Source: GitHubReleases{Repo: "owner/antro", APIBase: srv.URL, TagPrefix: "antro-"}, Files: r.files,
 		Store: db, Vault: v, DataDir: dir, DBPath: filepath.Join(dir, "antro.db"), Clock: clock.NewFake(time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)),
 		Backup: db.BackupTo,
 		Busy:   func() bool { return r.busy },
@@ -395,5 +395,19 @@ func TestSignedReleases(t *testing.T) {
 				t.Fatal("kept an unverified download")
 			}
 		})
+	}
+}
+
+func TestSharedRepoOnlyPicksThisApp(t *testing.T) {
+	gh := &fakeGitHub{}
+	gh.publish("v0.2.0", false, "build v0.2.0", "")
+	// The studio's newer release in the same repo must be ignored.
+	gh.releases = append([]map[string]any{{"tag_name": "studio-v9.0.0", "assets": []map[string]any{}}}, gh.releases...)
+	r := newRig(t, gh, "v0.1.0")
+	if err := r.svc.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.svc.Status(context.Background()); st.Latest == nil || st.Latest.Version != "v0.2.0" || st.Ready != "v0.2.0" {
+		t.Fatalf("picked %+v", st.Latest)
 	}
 }
