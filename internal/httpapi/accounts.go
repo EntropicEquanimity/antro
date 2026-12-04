@@ -33,6 +33,12 @@ type UploadsService interface {
 	List() []uploads.Job
 }
 
+// BrandsService creates and edits brands (brands.Service).
+type BrandsService interface {
+	Create(ctx context.Context, name, color string) (store.Brand, error)
+	Update(ctx context.Context, brandID, name, color string) (store.Brand, error)
+}
+
 // QuotaReporter reports API quota (quota.Meter).
 type QuotaReporter interface {
 	Report(ctx context.Context) ([]quota.Usage, error)
@@ -58,6 +64,10 @@ func (d Deps) mountAccounts(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /api/v1/brands", d.listBrands)
+	if d.Brands != nil {
+		mux.HandleFunc("POST /api/v1/brands", d.createBrand)
+		mux.HandleFunc("PATCH /api/v1/brands/{id}", d.updateBrand)
+	}
 	mux.HandleFunc("GET /api/v1/platforms", d.listPlatforms)
 	mux.HandleFunc("GET /api/v1/accounts", d.listAccounts)
 	mux.HandleFunc("GET /api/v1/accounts/{id}", d.getAccount)
@@ -106,6 +116,57 @@ func (d Deps) listBrands(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"brands": b})
+}
+
+type brandInput struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+func (d Deps) createBrand(w http.ResponseWriter, r *http.Request) {
+	var in brandInput
+	if err := readJSON(r, &in); err != nil {
+		WriteError(w, 400, "bad_request", err.Error())
+		return
+	}
+	b, err := d.Brands.Create(r.Context(), in.Name, in.Color)
+	if err != nil {
+		d.brandError(w, err)
+		return
+	}
+	WriteJSON(w, 201, b)
+}
+
+func (d Deps) updateBrand(w http.ResponseWriter, r *http.Request) {
+	var in brandInput
+	if err := readJSON(r, &in); err != nil {
+		WriteError(w, 400, "bad_request", err.Error())
+		return
+	}
+	b, err := d.Brands.Update(r.Context(), r.PathValue("id"), in.Name, in.Color)
+	if err != nil {
+		d.brandError(w, err)
+		return
+	}
+	WriteJSON(w, 200, b)
+}
+
+// brandError reports validation problems as 422 (their text is safe to show).
+func (d Deps) brandError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		d.fail(w, err)
+		return
+	}
+	var v interface{ Unwrap() []error }
+	if errors.As(err, &v) {
+		msg := err.Error()
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:]
+		}
+		WriteError(w, 422, "invalid_brand", msg)
+		return
+	}
+	d.fail(w, err)
 }
 
 func (d Deps) listPlatforms(w http.ResponseWriter, r *http.Request) {

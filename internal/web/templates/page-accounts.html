@@ -23,7 +23,14 @@
 <div class="grid">
 {{range .Brands}}
 <section class="card brand">
-  <h2><i class="swatch" data-color="{{.Color}}"></i>{{.Name}}</h2>
+  <div class="row between brand-head">
+    <h2><i class="swatch" data-color="{{.Color}}"></i><span class="brand-name">{{.Name}}</span></h2>
+    <button class="link small" data-rename="{{.ID}}">Rename</button>
+  </div>
+  <form class="rename-form hidden" data-brand="{{.ID}}">
+    <div class="row"><input name="name" value="{{.Name}}" maxlength="60" required><input type="color" name="color" value="{{.Color}}" title="Brand color"><button class="btn primary" type="submit">Save</button><button class="btn ghost" type="button" data-cancel>Cancel</button></div>
+    <p class="form-msg small"></p>
+  </form>
   {{range .Accounts}}
   <div class="acct" data-id="{{.ID}}">
     {{if .Avatar}}<img class="avatar" src="{{.Avatar}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="avatar ph">{{.PlatformName}}</span>{{end}}
@@ -49,6 +56,12 @@
   </div>
 </section>
 {{end}}
+
+<section class="card add-brand">
+  <h2>Add a brand</h2>
+  <p class="small muted">A brand groups one account per platform, and has its own release rules.</p>
+  <form id="add-brand"><div class="row"><input name="name" maxlength="60" placeholder="Brand name" required><button class="btn primary" type="submit">Add brand</button></div><p class="form-msg small"></p></form>
+</section>
 
 <section class="card">
   <h2>API quota today</h2>
