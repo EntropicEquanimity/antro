@@ -411,3 +411,25 @@ func TestSharedRepoOnlyPicksThisApp(t *testing.T) {
 		t.Fatalf("picked %+v", st.Latest)
 	}
 }
+
+func TestNoReleaseClearsWhatWasSeenBefore(t *testing.T) {
+	gh := &fakeGitHub{}
+	gh.publish("v0.2.0", false, "build v0.2.0", "")
+	r := newRig(t, gh, "v0.1.0")
+	ctx := context.Background()
+	if err := r.svc.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gh.releases = nil // e.g. the source changed to a repo without releases
+	if err := r.svc.Check(ctx); !errors.Is(err, ErrNoRelease) {
+		t.Fatalf("got %v", err)
+	}
+	r2 := newRig(t, gh, "v0.1.0")
+	r2.svc.o.Store = r.db
+	if st := r2.svc.Status(ctx); st.Latest != nil || st.Available || st.Ready != "" {
+		t.Fatalf("still offers %+v", st)
+	}
+	if st := r.svc.Status(ctx); st.Latest != nil || st.Ready != "" {
+		t.Fatalf("in memory still offers %+v", st)
+	}
+}
