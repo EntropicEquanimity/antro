@@ -133,11 +133,14 @@ Rules that keep it modular:
 |---|---|
 | `antro serve` | Runs the server, scheduler and stats sync. Default command. |
 | `antro mcp` | Runs the MCP server on stdio; talks to a running `antro serve`. |
-| `antro install-startup` / `uninstall-startup` | Adds/removes a shortcut in the Windows Startup folder so `serve` runs at login. |
+| `antro serve --background` | Same, with no console window; logs only to the log file. What sign-in and the desktop shortcut start. |
+| `antro install` | Windows: adds a per-user Run key value (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) so `serve --background` starts at sign-in, puts an `antro` shortcut (with the app icon) on the desktop, then starts antro and opens the dashboard. Same pattern as BlondieBuilder. |
+| `antro uninstall` | Removes the Run key value and the desktop shortcut. Data is untouched. |
+| `antro open` | What the desktop shortcut runs: starts antro in the background if it isn't answering, waits for it, then opens the dashboard. |
 | `antro backup <path>` | Copies the database (online backup API) and config. Media is not copied. |
 | `antro version` | Prints version. |
 
-The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
+Only one copy runs per PC: `serve` first checks `/api/v1/health` on the port, and if antro already answers it opens the dashboard (unless `--background`) and exits. The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
 
 ### 3.4 Folders
 
@@ -606,7 +609,7 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
 | M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. |
-| M7 | Polish: setup guide, backups, startup shortcut, notifications settings, docs | Fresh-PC setup works by following the in-app guide. |
+| M7 | Polish: setup guide, backups, notifications settings, docs (desktop shortcut and start at sign-in shipped early, with M1) | Fresh-PC setup works by following the in-app guide. |
 | M8 | Optional Instagram release relay (§8.1 option C) | An Instagram Reel releases on time with the PC off. |
 
 ---
