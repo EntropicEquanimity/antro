@@ -1,0 +1,57 @@
+<div class="row between content-head">
+  <nav class="tabs">
+    {{range .Tabs}}<a href="/content?tab={{.Slug}}{{if $.Query}}&q={{$.Query}}{{end}}" class="{{if eq .Slug $.Tab}}on{{end}}">{{.Label}} <span class="muted">{{.Count}}</span></a>{{end}}
+  </nav>
+  <div class="row">
+    <form class="search" method="get" action="/content"><input type="hidden" name="tab" value="{{.Tab}}"><input name="q" value="{{.Query}}" placeholder="Search titles and descriptions"></form>
+    <button class="btn primary" data-create="long">Create</button>
+  </div>
+</div>
+
+{{if .Rows}}
+<div class="card table-card">
+<table class="content-table">
+  <thead><tr><th>Content</th><th>Accounts</th><th>Release</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+  <tr data-href="/content/{{.ID}}">
+    <td class="ct-main">
+      <a class="thumb{{if not .Thumb}} ph{{end}}" href="/content/{{.ID}}">{{if .Thumb}}<img src="{{.Thumb}}" alt="">{{else}}<span>{{.KindLabel}}</span>{{end}}</a>
+      <div class="ct-text">
+        <a href="/content/{{.ID}}" class="ct-title">{{.Title}}</a>
+        <div class="small muted">{{.KindLabel}}{{if .BrandName}} · <i class="swatch" data-color="{{.BrandColor}}"></i>{{.BrandName}}{{end}}{{if ne .CreatedBy "person"}} · <span class="badge agent">{{.CreatedBy}}</span>{{end}}</div>
+        {{if .Snippet}}<div class="small muted snippet">{{.Snippet}}</div>{{end}}
+      </div>
+    </td>
+    <td>
+      {{range .Posts}}<div class="chip st-{{.State}}" title="{{.PlatformName}} · {{.AccountName}}: {{.StateLabel}}{{if .Error}} ({{.Error}}){{end}}"><b>{{.PlatformName}}</b> {{.StateLabel}}</div>{{else}}<span class="muted small">No accounts yet</span>{{end}}
+    </td>
+    <td class="small">{{if .NextRelease}}{{local .NextRelease}}{{else if .LastPublished}}<span class="muted">Released {{local .LastPublished}}</span>{{else}}<span class="muted">–</span>{{end}}</td>
+    <td class="small muted">{{local .CreatedAt}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="card empty">
+  {{if .Query}}<p>Nothing matches <b>{{.Query}}</b>.</p>
+  {{else if eq .Tab "all"}}<p><b>No content yet.</b></p><p class="muted">Create a video or a Short, pick the accounts it goes to, and schedule it.</p>
+    <div class="row center"><button class="btn primary" data-create="long">Create a video</button><button class="btn" data-create="short">Create a Short</button></div>
+  {{else}}<p class="muted">Nothing here yet.</p>{{end}}
+</div>
+{{end}}
+
+<dialog id="wizard" class="wide">
+  <div class="wiz-head row between"><h2 id="wiz-title">New video</h2><span class="small muted" id="wiz-sub">Draft · nothing is sent anywhere until you confirm</span></div>
+  <ol class="wiz-steps" id="wiz-steps"></ol>
+  <div class="wiz-body" id="wiz-body"></div>
+  <div class="problems" id="wiz-err"></div>
+  <div class="row between wiz-foot">
+    <button class="btn ghost" id="wiz-close" type="button">Close</button>
+    <span class="small muted grow" id="wiz-hint"></span>
+    <button class="btn" id="wiz-back" type="button">Back</button>
+    <button class="btn primary" id="wiz-next" type="button">Next</button>
+  </div>
+</dialog>
+<script src="/static/content.js" defer></script>

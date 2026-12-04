@@ -25,6 +25,7 @@ type FieldSpec struct {
 	Required bool     `json:"required,omitempty"`
 	Max      int      `json:"max,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
+	Labels   []string `json:"labels,omitempty"` // display names for Choices, same order
 	Default  any      `json:"default,omitempty"`
 	Help     string   `json:"help,omitempty"`
 }

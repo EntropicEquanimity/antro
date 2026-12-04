@@ -1,0 +1,132 @@
+{{$z := .Zone}}
+<div class="row between detail-top">
+  <div><a href="/content" class="small">← All content</a><h2 class="item-title">{{if .Item.Title}}{{.Item.Title}}{{else}}(untitled){{end}}</h2></div>
+  <span class="small muted">{{.KindLabel}} · created {{local .Item.CreatedAt}}{{if ne .Item.CreatedBy "person"}} by <span class="badge agent">{{.Item.CreatedBy}}</span>{{end}}{{if .Item.SourceRef}} · from {{.Item.SourceRef}}{{end}}</span>
+</div>
+
+<div class="detail" id="detail" data-item="{{.Item.ID}}"{{if .Working}} data-working="1"{{end}}>
+<section class="card item-card">
+  {{if .Main}}
+  <video class="preview" controls preload="metadata" src="{{.Main.URL}}"{{if .Thumb}} poster="{{.Thumb.URL}}"{{end}}></video>
+  <div class="small muted">{{.Main.Filename}} · {{mb .Main.Bytes}}{{if .Main.Width}} · {{.Main.Width}}×{{.Main.Height}}{{end}}{{if .Main.DurationMS}} · {{dur .Main.DurationMS}}{{end}}</div>
+  {{else}}
+  <div class="preview ph">No video yet</div>
+  {{end}}
+  <div class="drop small-drop" data-role="main" data-accept="video/*">
+    <b>{{if .Main}}Replace the video{{else}}Drop the video here{{end}}</b> <span class="muted">or <button type="button" class="link" data-pick>choose a file</button></span>
+    <div class="drop-status small muted"></div><div class="bar hidden"><i></i></div>
+  </div>
+  <div class="thumb-row">
+    {{if .Thumb}}<img class="thumb" src="{{.Thumb.URL}}" alt="Thumbnail">{{end}}
+    <div class="drop small-drop grow" data-role="thumbnail" data-accept="image/png,image/jpeg">
+      <b>{{if .Thumb}}Replace the thumbnail{{else}}Drop a thumbnail{{end}}</b> <span class="muted">(JPG or PNG, up to 2 MB) or <button type="button" class="link" data-pick>choose a file</button></span>
+      <div class="drop-status small muted"></div><div class="bar hidden"><i></i></div>
+    </div>
+  </div>
+
+  <form id="item-form">
+    <div class="row">
+      <label class="grow">Kind<select name="kind"{{if .KindLocked}} disabled title="The kind can't change once a post has been confirmed"{{end}}>
+        <option value="long"{{if eq .Item.Kind "long"}} selected{{end}}>Video</option>
+        <option value="short"{{if eq .Item.Kind "short"}} selected{{end}}>Short</option>
+      </select></label>
+      <label class="grow">Brand<select name="brand_id"><option value="">No brand</option>{{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Item.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    </div>
+    <label>Title<input name="title" value="{{.Item.Title}}" maxlength="200" data-max="100"></label>
+    <label>Description<textarea name="description" rows="7" data-max="5000">{{.Item.Description}}</textarea></label>
+    <label>Tags (comma separated)<input name="tags" value="{{join .Item.Tags ", "}}"></label>
+    <p class="small muted">Changes here are used by posts that aren't uploaded yet. For a post already on a platform, open it on the right and press <b>Save and update</b>.</p>
+    <div class="row between"><button class="btn ghost danger" type="button" id="item-delete">Delete…</button><span class="form-msg small"></span><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</section>
+
+<section class="posts-col">
+  {{range .Posts}}
+  <article class="card post-card st-{{.State}}" data-post="{{.ID}}" data-state="{{.State}}">
+    <header class="row between">
+      <h2>{{.PlatformName}} · {{.AccountName}}</h2>
+      <span class="chip st-{{.State}}">{{.StateLabel}}</span>
+    </header>
+    {{if .Permalink}}<p class="small"><a href="{{.Permalink}}" target="_blank" rel="noopener">{{.Permalink}}</a>{{if .RemoteState}} <span class="muted">· {{.RemoteState}}</span>{{end}}</p>{{end}}
+    {{if eq .State "scheduled_platform"}}<p class="small ok-text">Goes public {{local .ReleaseAt}}. {{.PlatformName}} holds the release, so this PC can be off.</p>{{end}}
+    {{if eq .State "uploading"}}<div class="upload-progress"><div class="bar"><i data-pct="{{.ProgressPct}}"></i></div><span class="small muted" data-progress>{{if .Progress}}{{mb .Progress.Sent}} of {{mb .Progress.Total}}{{else}}Starting…{{end}}</span></div>{{end}}
+    {{if eq .State "confirmed"}}<p class="small muted">{{if .NextAttemptAt}}Trying again {{local .NextAttemptAt}}.{{else}}Waiting for an upload slot.{{end}}{{if .Error}} Last error: {{.Error}}{{end}}</p>{{end}}
+    {{if eq .State "failed"}}<p class="small err">{{.Error}}</p>{{end}}
+    {{if .Problems}}<div class="probs">{{range .Problems}}{{if .Blocking}}<div>{{.Message}}</div>{{end}}{{end}}</div>{{end}}
+    {{if and .Plan (eq .State "draft")}}<p class="small muted plan-line">{{.Plan}}</p>{{end}}
+
+    {{if or .Editable .Uploaded}}
+    <details class="post-edit"{{if and .Editable (not .Live)}} open{{end}}>
+      <summary class="small">{{if .Uploaded}}Edit on {{.PlatformName}}{{else}}Settings for this account{{end}}</summary>
+      <form class="post-form" data-post="{{.ID}}">
+        {{if .TitleLimit}}<label>Title (empty = the item's title)<input name="title" value="{{.Title}}" placeholder="{{$.Item.Title}}" data-max="{{.TitleLimit}}"></label>{{end}}
+        <label>Description (empty = the item's description)<textarea name="caption" rows="4" data-max="{{.CaptionLimit}}">{{.Caption}}</textarea></label>
+        {{if not .Live}}<label>Release time ({{$z}}; empty = when confirmed)<input type="datetime-local" name="release_at" value="{{.ReleaseInput}}"></label>{{end}}
+        {{range .Fields}}
+          {{if and (eq .Kind "bool") .Required}}
+          <fieldset><legend>{{.Label}} (required)</legend>
+            <label class="inline"><input type="radio" name="s_{{.Key}}" value="no"{{if and .Set (not .On)}} checked{{end}}> No</label>
+            <label class="inline"><input type="radio" name="s_{{.Key}}" value="yes"{{if .On}} checked{{end}}> Yes</label>
+          </fieldset>
+          {{else if eq .Kind "bool"}}
+          <label class="inline"><input type="checkbox" name="s_{{.Key}}"{{if .On}} checked{{end}}> {{.Label}}</label>
+          {{else if eq .Kind "choice"}}
+          {{$v := .Str}}
+          {{$labels := .Labels}}
+          <label>{{.Label}}<select name="s_{{.Key}}">{{range $i, $c := .Choices}}<option value="{{$c}}"{{if eq $c $v}} selected{{end}}>{{with choiceLabel $labels $i}}{{.}}{{else}}{{$c}}{{end}}</option>{{end}}</select>{{if .Help}}<span class="small muted">{{.Help}}</span>{{end}}</label>
+          {{else}}
+          <label>{{.Label}}<input name="s_{{.Key}}" value="{{.Str}}"></label>
+          {{end}}
+        {{end}}
+        <div class="row end"><span class="form-msg small grow"></span>
+          {{if .Uploaded}}<button class="btn primary" type="submit" value="push">Save and update on {{.PlatformName}}</button>{{else}}<button class="btn" type="submit" value="save">Save</button>{{end}}
+        </div>
+      </form>
+    </details>
+    {{end}}
+
+    <div class="row post-actions">
+      {{if .CanConfirm}}<button class="btn primary" data-act="confirm">Confirm</button>{{end}}
+      {{if .CanRetry}}<button class="btn primary" data-act="retry">Retry</button>{{end}}
+      {{if .CanUnconfirm}}<button class="btn" data-act="unconfirm">Back to draft</button>{{end}}
+      {{if .CanCancel}}<button class="btn ghost" data-act="cancel" data-uploaded="{{if .PlatformPostID}}1{{end}}" data-platform="{{.PlatformName}}">Cancel{{if eq .State "uploading"}} upload{{else if eq .State "scheduled_platform"}} release{{end}}</button>{{end}}
+      {{if .CanRemove}}<button class="btn ghost" data-act="remove">Remove</button>{{end}}
+    </div>
+
+    {{if .Events}}
+    <details class="timeline"><summary class="small muted">Timeline</summary>
+      <ul>{{range .Events}}<li><span class="muted small">{{local .At}}</span> {{if ne .From .State}}<b>{{.StateLabel}}</b> · {{end}}{{.Message}} <span class="muted small">({{.Actor}})</span></li>{{end}}</ul>
+    </details>
+    {{end}}
+  </article>
+  {{else}}
+  <div class="card empty"><p>No accounts yet.</p><p class="muted small">Add an account below to send this to it.</p></div>
+  {{end}}
+
+  {{if .Addable}}
+  <section class="card add-target">
+    <form id="add-target" class="row">
+      <select name="account">{{range .Addable}}<option value="{{.ID}}"{{if not .OK}} disabled{{end}}>{{.Label}}{{if .Why}} ({{.Why}}){{end}}</option>{{end}}</select>
+      <button class="btn" type="submit">Add account</button>
+    </form>
+  </section>
+  {{end}}
+
+  {{if .Drafts}}
+  <div class="confirm-bar card">
+    <span><b>{{.Drafts}}</b> draft{{if gt .Drafts 1}}s are{{else}} is{{end}} ready.</span>
+    <button class="btn primary" id="confirm-all">Review and confirm</button>
+  </div>
+  {{end}}
+</section>
+</div>
+
+<dialog id="confirm-dialog">
+  <form method="dialog">
+    <h2 id="cd-title">Confirm</h2>
+    <p class="small muted" id="cd-intro"></p>
+    <ul class="plan" id="cd-plan"></ul>
+    <div class="row end"><button class="btn ghost" value="cancel">Go back</button><button class="btn primary" value="ok" id="cd-ok">Confirm</button></div>
+  </form>
+</dialog>
+<script src="/static/content-detail.js" defer></script>

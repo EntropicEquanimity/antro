@@ -10,10 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EntropicEquanimity/antro/internal/content"
 	"github.com/EntropicEquanimity/antro/internal/platform"
+	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/store"
-	"github.com/EntropicEquanimity/antro/internal/uploads"
 )
 
 // AccountsService is what the accounts endpoints need (accounts.Service).
@@ -24,13 +25,6 @@ type AccountsService interface {
 	Disconnect(ctx context.Context, accountID string) error
 	SetAppSecret(ctx context.Context, name string, raw []byte, check func([]byte) error) error
 	HasAppSecret(ctx context.Context, name string) bool
-}
-
-// UploadsService is what the upload endpoints need (uploads.Runner).
-type UploadsService interface {
-	Start(ctx context.Context, accountID string, p platform.Post) (uploads.Job, error)
-	Get(id string) uploads.Job
-	List() []uploads.Job
 }
 
 // BrandsService creates and edits brands (brands.Service).
@@ -78,13 +72,6 @@ func (d Deps) mountAccounts(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/platform-apps/{name}", d.putApp)
 	mux.HandleFunc("GET /api/v1/usage", d.usage)
 	mux.HandleFunc("GET /oauth/{provider}/callback", d.oauthCallback)
-	if d.Uploads != nil {
-		mux.HandleFunc("POST /api/v1/accounts/{id}/uploads", d.startUpload)
-		mux.HandleFunc("GET /api/v1/uploads", func(w http.ResponseWriter, r *http.Request) {
-			WriteJSON(w, 200, map[string]any{"uploads": d.Uploads.List()})
-		})
-		mux.HandleFunc("GET /api/v1/uploads/{id}", d.getUpload)
-	}
 }
 
 // ListAccountViews returns accounts with their latest stats (shared with the dashboard).
@@ -324,18 +311,6 @@ func (d Deps) usage(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{"usage": u})
 }
 
-// UploadRequest is the body of POST /accounts/{id}/uploads.
-type UploadRequest struct {
-	File        string         `json:"file"` // path on this PC
-	Thumbnail   string         `json:"thumbnail"`
-	Format      string         `json:"format"` // long | short
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Tags        []string       `json:"tags"`
-	ReleaseAt   string         `json:"release_at"` // RFC 3339, or "2006-01-02T15:04" in antro's time zone; "" = now
-	Fields      map[string]any `json:"fields"`
-}
-
 func (d Deps) parseTime(s string) (*time.Time, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -355,55 +330,19 @@ func (d Deps) parseTime(s string) (*time.Time, error) {
 	return &t, nil
 }
 
-func (d Deps) startUpload(w http.ResponseWriter, r *http.Request) {
-	var in UploadRequest
-	if err := readJSON(r, &in); err != nil {
-		WriteError(w, 400, "bad_request", err.Error())
-		return
-	}
-	rel, err := d.parseTime(in.ReleaseAt)
-	if err != nil {
-		WriteError(w, 400, "bad_request", err.Error())
-		return
-	}
-	if rel != nil && !rel.After(d.Clock.Now()) {
-		WriteError(w, 422, "invalid_post", "The release time is in the past.")
-		return
-	}
-	if in.Format == "" {
-		in.Format = string(platform.Long)
-	}
-	clean := func(s string) string { return strings.Trim(strings.TrimSpace(s), `"`) } // "Copy as path" adds quotes
-	p := platform.Post{Format: platform.Format(in.Format), Title: in.Title, Description: in.Description, Tags: in.Tags,
-		MediaPath: clean(in.File), Thumbnail: clean(in.Thumbnail), ReleaseAt: rel, Fields: in.Fields}
-	if p.Fields == nil {
-		p.Fields = map[string]any{}
-	}
-	j, err := d.Uploads.Start(r.Context(), r.PathValue("id"), p)
-	var inv *uploads.ErrInvalid
-	if errors.As(err, &inv) {
-		WriteJSON(w, 422, map[string]any{"error": map[string]any{"code": "invalid_post", "message": inv.Error(), "details": inv.Problems}})
-		return
-	}
-	if err != nil {
-		d.fail(w, err)
-		return
-	}
-	WriteJSON(w, 202, j)
-}
-
-func (d Deps) getUpload(w http.ResponseWriter, r *http.Request) {
-	j := d.Uploads.Get(r.PathValue("id"))
-	if j.ID == "" {
-		WriteError(w, 404, "not_found", "no such upload")
-		return
-	}
-	WriteJSON(w, 200, j)
-}
-
 // fail maps domain errors to HTTP errors.
 func (d Deps) fail(w http.ResponseWriter, err error) {
+	var pe *posts.Error
+	var ce *content.Error
 	switch {
+	case errors.As(err, &pe):
+		details := any(nil)
+		if len(pe.Problems) > 0 {
+			details = pe.Problems
+		}
+		WriteJSON(w, 409, map[string]any{"error": map[string]any{"code": pe.Code, "message": pe.Message, "details": details}})
+	case errors.As(err, &ce):
+		WriteError(w, 409, ce.Code, ce.Message)
 	case errors.Is(err, store.ErrNotFound):
 		WriteError(w, 404, "not_found", err.Error())
 	case errors.Is(err, platform.ErrNotConfigured):

@@ -7,14 +7,17 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/clock"
+	"github.com/EntropicEquanimity/antro/internal/store"
 )
 
 //go:embed templates/*.html static/*
@@ -35,7 +38,7 @@ var Pages = []Page{
 	{"approvals", "Approvals", "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z", "M6", "Posts agents submitted that wait for you, and veto countdowns."},
 	{"activity", "Activity", "M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z", "M6", "Everything agents, rules and you have done."},
 	{"briefs", "Briefs", "M19 3h-4.2A3 3 0 0 0 12 1a3 3 0 0 0-2.8 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 14H7v-2h10zm0-4H7v-2h10zm0-4H7V7h10z", "M6", "Requests from you to agents."},
-	{"content", "Content", "M4 6h16v12H4zm2 2v8h12V8zm3 1.5 5 2.5-5 2.5z", "M2", "Videos, Shorts and carousels across every account."},
+	{"content", "Content", "M4 6h16v12H4zm2 2v8h12V8zm3 1.5 5 2.5-5 2.5z", "", "Videos, Shorts and carousels across every account."},
 	{"calendar", "Calendar", "M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14z", "M5", "Scheduled and published posts by day."},
 	{"analytics", "Analytics", "M5 9h3v10H5zm5.5-5h3v15h-3zM16 13h3v6h-3z", "M5", "Followers and views over time."},
 	{"manual", "Manual queue", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z", "M4", "X and TikTok posts to make by hand."},
@@ -107,6 +110,29 @@ func New(opt Options) (http.Handler, error) {
 			return min(100, a*100/b)
 		},
 		"sub": func(a, b int) int { return a - b },
+		"mb": func(n int64) string {
+			if n < 1<<20 {
+				return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+			}
+			if n < 10<<20 {
+				return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+			}
+			return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
+		},
+		"dur": func(ms int64) string {
+			s := ms / 1000
+			if s >= 3600 {
+				return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+			}
+			return fmt.Sprintf("%d:%02d", s/60, s%60)
+		},
+		"join": strings.Join,
+		"choiceLabel": func(labels []string, i int) string {
+			if i < len(labels) {
+				return labels[i]
+			}
+			return ""
+		},
 	}
 	tmpl, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/*.html")
 	if err != nil {
@@ -117,6 +143,8 @@ func New(opt Options) (http.Handler, error) {
 	h.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
 	h.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { h.render(w, r, "home") })
 	h.mux.HandleFunc("GET /{page}", func(w http.ResponseWriter, r *http.Request) { h.render(w, r, r.PathValue("page")) })
+	// Detail pages: /content/{id} shows Content with the content-detail data and template.
+	h.mux.HandleFunc("GET /content/{id}", func(w http.ResponseWriter, r *http.Request) { h.renderAs(w, r, "content", "content-detail") })
 	return h.mux, nil
 }
 
@@ -133,6 +161,12 @@ type view struct {
 }
 
 func (h *handler) render(w http.ResponseWriter, r *http.Request, slug string) {
+	h.renderAs(w, r, slug, slug)
+}
+
+// renderAs shows the page slug (navigation, title) with the data and
+// template named tmplName.
+func (h *handler) renderAs(w http.ResponseWriter, r *http.Request, slug, tmplName string) {
 	var page *Page
 	for i := range Pages {
 		if Pages[i].Slug == slug {
@@ -156,16 +190,20 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, slug string) {
 	if slug == "home" && h.opt.Status != nil {
 		v.Status = h.opt.Status(r.Context())
 	}
-	if get, ok := h.opt.Data[slug]; ok && h.tmpl.Lookup("page-"+slug+".html") != nil {
+	if get, ok := h.opt.Data[tmplName]; ok && h.tmpl.Lookup("page-"+tmplName+".html") != nil {
 		data, err := get(r)
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
 		if err != nil {
-			h.opt.Log.Error("page data", "page", slug, "err", err)
+			h.opt.Log.Error("page data", "page", tmplName, "err", err)
 			http.Error(w, "could not load this page: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 		var buf bytes.Buffer
-		if err := h.tmpl.ExecuteTemplate(&buf, "page-"+slug+".html", data); err != nil {
-			h.opt.Log.Error("render", "page", slug, "err", err)
+		if err := h.tmpl.ExecuteTemplate(&buf, "page-"+tmplName+".html", data); err != nil {
+			h.opt.Log.Error("render", "page", tmplName, "err", err)
 			http.Error(w, "could not render this page", http.StatusInternalServerError)
 			return
 		}
