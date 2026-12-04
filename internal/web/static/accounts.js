@@ -36,6 +36,26 @@
     } catch (err) { msg.textContent = err.message; msg.className = 'form-msg err'; }
   }));
 
+  // Brands: rename inline, add new.
+  $$('[data-rename]').forEach(b => b.addEventListener('click', () => {
+    const f = $('.rename-form[data-brand="' + b.dataset.rename + '"]');
+    f.classList.remove('hidden'); f.name.focus(); f.name.select();
+  }));
+  $$('.rename-form').forEach(f => {
+    $('[data-cancel]', f).addEventListener('click', () => f.classList.add('hidden'));
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await api('PATCH', '/brands/' + f.dataset.brand, { name: f.name.value, color: f.color.value }); location.reload(); }
+      catch (err) { const m = $('.form-msg', f); m.textContent = err.message; m.className = 'form-msg small err'; }
+    });
+  });
+  const add = $('#add-brand');
+  if (add) add.addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api('POST', '/brands', { name: add.name.value }); location.reload(); }
+    catch (err) { const m = $('.form-msg', add); m.textContent = err.message; m.className = 'form-msg small err'; }
+  });
+
   // Connect opens the platform's sign-in in this tab; it comes back to /accounts.
   $$('[data-connect]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true;

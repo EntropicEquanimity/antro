@@ -81,6 +81,23 @@ func (r brands) Get(ctx context.Context, id string) (store.Brand, error) {
 	return b, notFound(err)
 }
 
+func (r brands) Create(ctx context.Context, b store.Brand) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO brand(id, name, color, sort_order, created_at) VALUES(?,?,?,?,?)`,
+		b.ID, b.Name, b.Color, b.SortOrder, ts(b.CreatedAt))
+	return err
+}
+
+func (r brands) Update(ctx context.Context, b store.Brand) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE brand SET name=?, color=?, sort_order=? WHERE id=?`, b.Name, b.Color, b.SortOrder, b.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 // ---- accounts
 
 type accounts struct{ db *sql.DB }

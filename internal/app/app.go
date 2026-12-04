@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/accounts"
+	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/config"
 	"github.com/EntropicEquanimity/antro/internal/events"
@@ -117,7 +118,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		return nil, err
 	}
 	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
-		Platforms: a.Platforms, Accounts: a.Accounts, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
+		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
