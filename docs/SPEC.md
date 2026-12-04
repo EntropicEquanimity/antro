@@ -137,10 +137,12 @@ Rules that keep it modular:
 | `antro install` | Windows: adds a per-user Run key value (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) so `serve --background` starts at sign-in, puts an `antro` shortcut (with the app icon) on the desktop, then starts antro and opens the dashboard. Same pattern as BlondieBuilder. |
 | `antro uninstall` | Removes the Run key value and the desktop shortcut. Data is untouched. |
 | `antro open` | What the desktop shortcut runs: starts antro in the background if it isn't answering, waits for it, then opens the dashboard. |
+| `antro stop` | Asks the running antro to shut down gracefully (`POST /system/stop`) and waits until it has, up to 75 s. Uploads in progress save their place and resume on the next start. |
+| `antro restart` | `stop`, then starts antro again in the background. Use it after replacing `antro.exe` with a new build. |
 | `antro backup <path>` | Copies the database (online backup API) and config. Media is not copied. |
 | `antro version` | Prints version. |
 
-Only one copy runs per PC: `serve` first checks `/api/v1/health` on the port, and if antro already answers it opens the dashboard (unless `--background`) and exits. The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
+Only one copy runs per PC: `serve` first checks `/api/v1/health` on the port, and if antro already answers it opens the dashboard (unless `--background`) and exits. The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start. The dashboard header has **Restart** and **Quit** buttons (each with a confirm dialog). Quit leaves a "antro has stopped" notice; Restart starts a fresh copy once the old one has let go of the port and database, then reloads the page when `/health` reports a new `instance` id. A new copy retries binding the port for 10 s, so a restart never races the old one.
 
 ### 3.4 Folders
 
@@ -478,7 +480,8 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `POST /accounts/{id}/sync`, `DELETE /accounts/{id}` | Refresh profile and stats; disconnect | sync: yes; delete: person only |
 | `POST /accounts/{id}/uploads`, `GET /uploads[/{id}]` | M1 test upload of a local file with progress (replaced by posts in M2) | person only |
 | `GET /events/stream` | Server-sent events for live progress | dashboard only |
-| `GET /health` | Liveness and version | yes |
+| `GET /health` | Liveness, version, and an `instance` id that changes on every start | yes |
+| `POST /system/stop`, `POST /system/restart` | Graceful stop, or stop and start again; answers 202 then shuts down | person only (dashboard and CLI) |
 
 Errors: `{ "error": { "code": "quota_exceeded", "message": "...", "details": {...} } }` with an HTTP status that matches.
 

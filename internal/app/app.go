@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/accounts"
@@ -22,6 +24,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/config"
 	"github.com/EntropicEquanimity/antro/internal/events"
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
+	"github.com/EntropicEquanimity/antro/internal/id"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"github.com/EntropicEquanimity/antro/internal/quota"
@@ -48,6 +51,10 @@ type App struct {
 	logFile   io.Closer
 	work      context.Context // background work (uploads, sync); ends on shutdown
 	stopWork  context.CancelFunc
+	quit      chan struct{} // closed by Stop or Restart
+	quitOnce  sync.Once
+	restart   atomic.Bool
+	closeOnce sync.Once
 }
 
 // GoogleClientFile is where a downloaded Google OAuth client JSON is picked up
@@ -63,7 +70,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 			return nil, err
 		}
 	}
-	a := &App{Cfg: cfg, Clock: clock.Real{}, Bus: events.NewMemory(), Platforms: platform.NewRegistry()}
+	a := &App{Cfg: cfg, Clock: clock.Real{}, Bus: events.NewMemory(), Platforms: platform.NewRegistry(), quit: make(chan struct{})}
 
 	lf, err := os.OpenFile(filepath.Join(cfg.Data.Dir, "logs", "antro-"+time.Now().Format("2006-01-02")+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -117,7 +124,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
@@ -141,10 +148,33 @@ func (a *App) status(ctx context.Context) []web.StatusItem {
 // URL is the dashboard address.
 func (a *App) URL() string { return "http://127.0.0.1:" + strconv.Itoa(a.Cfg.Server.Port) + "/" }
 
-// Serve runs the HTTP server until ctx is cancelled, then shuts down gracefully.
-// ready, if not nil, is called once the port is listening.
+// Stop asks Serve to shut down gracefully, as if Ctrl+C was pressed.
+func (a *App) Stop() { a.quitOnce.Do(func() { close(a.quit) }) }
+
+// Restart is Stop, and RestartRequested reports true afterwards so the caller
+// starts a fresh copy once this one has let go of the port and database.
+func (a *App) Restart() { a.restart.Store(true); a.Stop() }
+
+// RestartRequested reports whether Restart was called.
+func (a *App) RestartRequested() bool { return a.restart.Load() }
+
+// listen binds the port, retrying briefly: right after a restart the previous
+// copy may still be letting go of it.
+func listen(port int, wait time.Duration) (net.Listener, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err == nil || time.Now().After(deadline) {
+			return ln, err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// Serve runs the HTTP server until ctx is cancelled or Stop is called, then
+// shuts down gracefully. ready, if not nil, is called once the port is listening.
 func (a *App) Serve(ctx context.Context, ready func()) error {
-	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(a.Cfg.Server.Port))
+	ln, err := listen(a.Cfg.Server.Port, 10*time.Second)
 	if err != nil {
 		return fmt.Errorf("port %d: %w (is antro already running?)", a.Cfg.Server.Port, err)
 	}
@@ -164,6 +194,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 		}
 		return err
 	case <-ctx.Done():
+	case <-a.quit:
 	}
 	a.Log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -185,8 +216,10 @@ func (a *App) FirstRun(ctx context.Context) bool {
 	return true
 }
 
-// Close releases resources.
-func (a *App) Close() {
+// Close releases resources. Calling it more than once is fine.
+func (a *App) Close() { a.closeOnce.Do(a.close) }
+
+func (a *App) close() {
 	if a.stopWork != nil {
 		a.stopWork()
 	}

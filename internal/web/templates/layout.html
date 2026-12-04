@@ -11,7 +11,18 @@
   <div class="logo"><span class="logo-mark">▶</span>antro <span class="ver">{{.Version}}</span></div>
   <div class="grow"></div>
   <span class="pill"><i class="dot idle"></i>No agents connected yet</span>
+  <button class="btn ghost small" id="sys-restart" title="Stop antro and start it again">Restart</button>
+  <button class="btn ghost small" id="sys-quit" title="Stop antro until you start it again">Quit</button>
 </header>
+<dialog id="sys-dialog">
+  <form method="dialog">
+    <h2 id="sys-title"></h2>
+    <p id="sys-text"></p>
+    <p class="small muted">Uploads in progress pause and pick up where they left off when antro starts again. Videos already scheduled on YouTube still go public on time.</p>
+    <div class="row end"><button class="btn ghost" value="cancel">Cancel</button><button class="btn primary" value="ok" id="sys-ok"></button></div>
+  </form>
+</dialog>
+<div id="sys-overlay" class="sys-overlay hidden"><div class="card"><h2 id="sys-ov-title"></h2><p id="sys-ov-text" class="muted"></p></div></div>
 <aside class="side">
   <nav class="nav">
     {{range .Pages}}<a href="/{{if ne .Slug "home"}}{{.Slug}}{{end}}" class="{{if eq .Slug $.Page.Slug}}on{{end}}"><svg viewBox="0 0 24 24"><path d="{{.Icon}}"/></svg><span>{{.Title}}</span>{{if .Milestone}}<span class="ms">{{.Milestone}}</span>{{end}}</a>
@@ -50,5 +61,6 @@
   </div>
   {{end}}
 </main>
+<script src="/static/app.js" defer></script>
 </body>
 </html>
