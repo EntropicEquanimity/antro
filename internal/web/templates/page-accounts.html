@@ -1,0 +1,95 @@
+{{if .Notice}}<div class="banner ok-banner">Connected <b>{{.Notice}}</b>.</div>{{end}}
+{{if .Error}}<div class="banner err-banner">{{.Error}}</div>{{end}}
+
+{{range .Apps}}
+<section class="card setup" id="app-{{.Name}}">
+  <h2>{{if .Configured}}<span class="badge ok">Ready</span>{{else}}<span class="badge warn">Step 1</span>{{end}} {{.Label}} app</h2>
+  {{if .Configured}}
+  <p class="muted">The OAuth client is saved (encrypted). You can connect channels below. <button class="link" data-toggle="replace-{{.Name}}">Replace it</button></p>
+  {{else}}
+  <ol class="howto">
+    <li>Sign in to Google with the account that owns your channels and open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google Auth Platform → Personal</a>. Choose <b>Personal</b> mode and the <b>Desktop app</b> client type. (Personal mode keeps the sign-in from expiring every 7 days.)</li>
+    <li>In that project enable <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b> (APIs &amp; Services → Library).</li>
+    <li>Download the client's JSON. Either save it as <code>{{.FileHint}}</code> and restart antro, or paste it here.</li>
+  </ol>
+  {{end}}
+  <form class="app-form{{if .Configured}} hidden{{end}}" id="replace-{{.Name}}" data-app="{{.Name}}">
+    <textarea name="json" rows="4" placeholder='{"installed":{"client_id":"…apps.googleusercontent.com", …}}' required></textarea>
+    <div class="row"><button class="btn primary" type="submit">Save</button><span class="form-msg"></span></div>
+  </form>
+</section>
+{{end}}
+
+<div class="grid">
+{{range .Brands}}
+<section class="card brand">
+  <h2><i class="swatch" data-color="{{.Color}}"></i>{{.Name}}</h2>
+  {{range .Accounts}}
+  <div class="acct" data-id="{{.ID}}">
+    {{if .Avatar}}<img class="avatar" src="{{.Avatar}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="avatar ph">{{.PlatformName}}</span>{{end}}
+    <div class="acct-main">
+      <div><b>{{.Name}}</b> <span class="muted">{{.Handle}}</span></div>
+      <div class="small muted">{{.PlatformName}} · <span class="st st-{{.Status}}">{{.StatusLabel}}</span>{{if .LastSync}} · synced {{local .LastSync}}{{end}}</div>
+      {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> subscribers</span><span><b>{{num .Views}}</b> views</span><span><b>{{num .Posts}}</b> videos</span></div>{{end}}
+    </div>
+    <div class="acct-actions">
+      {{if eq .Status "needs_reauth"}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
+      {{if .CanUpload}}<button class="btn" data-upload="{{.ID}}" data-name="{{.Name}}">Test upload</button>{{end}}
+      <button class="btn" data-sync="{{.ID}}">Sync</button>
+      <button class="btn ghost" data-disconnect="{{.ID}}" data-name="{{.Name}}">Disconnect</button>
+    </div>
+  </div>
+  {{else}}
+  <p class="muted">No accounts yet.</p>
+  {{end}}
+  <div class="row">
+  {{$brand := .ID}}{{range .Connect}}
+    <button class="btn primary" data-connect="{{.Platform}}" data-brand="{{$brand}}" {{if not .Ready}}disabled title="Set up the app in step 1 first"{{end}}>Connect {{.Label}}</button>
+  {{end}}
+  </div>
+</section>
+{{end}}
+
+<section class="card">
+  <h2>API quota today</h2>
+  {{range .Quota}}
+  <div class="quota">
+    <div class="row between"><span>{{.Label}}</span><span class="muted">{{.Used}} / {{.Limit}}</span></div>
+    <div class="bar"><i data-pct="{{pct .Used .Limit}}"></i></div>
+  </div>
+  {{end}}
+  {{with index .Quota 0}}<p class="small muted">Resets {{local .ResetsAt}} ({{$.Zone}}), which is midnight Pacific.</p>{{end}}
+</section>
+</div>
+
+<section class="card" id="uploads">
+  <h2>Uploads</h2>
+  <div id="upload-list"><p class="muted">No uploads yet. Use <b>Test upload</b> on a channel to try a scheduled video.</p></div>
+</section>
+
+<dialog id="upload-dialog">
+  <form method="dialog" id="upload-form">
+    <h2>Test upload to <span id="upload-to"></span></h2>
+    <p class="small muted">Uploads a video now. With a release time, YouTube keeps it private and makes it public at that time, even if this PC is off.</p>
+    <input type="hidden" name="account">
+    <label>Video file (full path on this PC)<input name="file" required placeholder="D:\Videos\devlog-12.mp4"></label>
+    <label>Title<input name="title" maxlength="100" required></label>
+    <label>Description<textarea name="description" rows="3"></textarea></label>
+    <label>Tags (comma separated)<input name="tags"></label>
+    <div class="row">
+      <label>Format<select name="format"><option value="long">Long video</option><option value="short">Short</option></select></label>
+      <label>Visibility after release<select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select></label>
+    </div>
+    <label>Release time ({{.Zone}}; empty = now)<input type="datetime-local" name="release_at"></label>
+    <fieldset><legend>Made for kids? (YouTube requires an answer)</legend>
+      <label class="inline"><input type="radio" name="made_for_kids" value="no" required> No</label>
+      <label class="inline"><input type="radio" name="made_for_kids" value="yes"> Yes</label>
+    </fieldset>
+    <label class="inline"><input type="checkbox" name="synthetic_media"> Contains altered or synthetic content</label>
+    <label class="inline"><input type="checkbox" name="notify_subscribers" checked> Notify subscribers</label>
+    <label>Thumbnail (optional, JPG/PNG up to 2 MB)<input name="thumbnail" placeholder="D:\Videos\thumb.jpg"></label>
+    <div class="problems" id="upload-problems"></div>
+    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="upload-go" value="go">Upload</button></div>
+  </form>
+</dialog>
+<script src="/static/accounts.js" defer></script>

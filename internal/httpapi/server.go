@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/clock"
+	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/store"
 	"github.com/EntropicEquanimity/antro/internal/vault"
 )
@@ -26,6 +27,14 @@ type Deps struct {
 	Clock   clock.Clock
 	UI      http.Handler // dashboard; nil = API only
 	Log     *slog.Logger
+
+	// Feature services; a nil service leaves its endpoints out.
+	Platforms *platform.Registry
+	Accounts  AccountsService
+	Uploads   UploadsService
+	Quota     QuotaReporter
+	Apps      []AppDef
+	Location  *time.Location // antro's time zone, for local times in requests
 }
 
 // New returns the root handler.
@@ -37,7 +46,11 @@ func New(d Deps) http.Handler {
 		d.Log = slog.Default()
 	}
 	mux := http.NewServeMux()
+	if d.Platforms == nil {
+		d.Platforms = platform.NewRegistry()
+	}
 	mux.HandleFunc("GET /api/v1/health", d.health)
+	d.mountAccounts(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
