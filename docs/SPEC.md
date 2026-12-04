@@ -595,11 +595,11 @@ antro keeps itself up to date from releases of its private GitHub repo. Only peo
 |---|---|---|
 | Where builds come from | `Source`: `Latest(ctx) (Release, error)`, `Download(ctx, Release, io.Writer) error` | `GitHubReleases`: REST `GET /repos/{owner}/{repo}/releases/latest`, asset download through `/releases/assets/{id}` with `Accept: application/octet-stream`, authorised with the token below |
 | How a build is installed | `Installer`: `Install(ctx, path string) error` | `Files`: rename the running `antro.exe` to `antro.old.exe` (Windows allows renaming a running exe), move `antro.new.exe` into place, then restart through the same path as the Restart button (graceful stop, then a detached start of the same exe path with the same arguments). The new copy retries the port for 30 s while the old one exits. The exe path is captured once at start, because the rename changes what the OS reports later. |
-| When to install | `Policy` | Auto when idle / Ask first / Off (setting) |
+| When to install | `Policy` | Tell me (default, like Discord: download, show "Update ready" in the top bar, one click to install) / Auto when idle / Off (setting; decided 2026-12-05) |
 
-**Build side:** a GitHub Actions workflow (`.github/workflows/release.yml`) runs on a `v*` tag: `go vet`, `go test`, cross-builds `antro.exe` (windows/amd64, version from the tag via `-ldflags`), and attaches `antro.exe` and `SHA256SUMS` to the release. Cutting a release = pushing a tag (antro's agents or the person can do it).
+**Build side:** a GitHub Actions workflow (`.github/workflows/release.yml`) runs on a `v*` tag: `go vet`, `go test`, cross-builds `antro.exe` (windows/amd64, version and release public key via `-ldflags`), signs `SHA256SUMS`, and publishes the release here and in the public releases repo (below). Cutting a release = pushing a tag (antro's agents or the person can do it).
 
-**Access:** a fine-grained GitHub personal access token with **Contents: read-only** on this one repo, entered once in Settings → Updates and stored vault-sealed (`app_secret` `github-update-token`). Nothing else is needed on the PC; no GitHub login, no git.
+**Access:** the token is optional: with none, antro reads releases anonymously, which works when releases are published to a public repo (see "Distribution" below). For a private repo it uses a fine-grained GitHub personal access token with **Contents: read-only** on this one repo, entered once in Settings → Updates and stored vault-sealed (`app_secret` `github-update-token`). Nothing else is needed on the PC; no GitHub login, no git.
 
 **Checking:** one minute after start, then every 6 hours, plus a "Check now" button. Versions are semantic (`v0.2.0`); antro only moves forward, never to a pre-release unless the "include pre-releases" setting is on. A `dev` build (built locally) never updates itself.
 
@@ -612,6 +612,10 @@ antro keeps itself up to date from releases of its private GitHub repo. Only peo
 6. The new copy confirms the update (history and activity log), and deletes `antro.old.exe` after it has run healthy for 10 minutes. Until then `antro rollback` (and a Settings button) puts the old exe and the pre-update database back; the rolled-back exe becomes `antro.bad.exe` and is deleted on the next start. A rolled-back version is not installed again automatically, only with **Install now**.
 
 Update state (pending step, rollback step, skipped version, history) lives in `update-state.json` in the data folder rather than the database, because a rollback replaces the database. `[update] repo` in config.toml names the repo (default `EntropicEquanimity/antro`); `api_base` exists only for tests.
+
+**Distribution (decided 2026-12-05): a public releases-only repo.** The source repo stays private. Its release workflow also publishes `antro.exe`, `SHA256SUMS` and `SHA256SUMS.sig` to the public repo `EntropicEquanimity/antro-releases` (an Actions secret `RELEASES_TOKEN` with Contents read/write on that repo), and antro reads that repo with no token by default (`[update] repo`). Anyone with the link can download builds; no secrets live in the exe, so that's acceptable. Other options considered: an update server holding one token (a new `Source`), or adding people as collaborators.
+
+**Signing:** because the downloads are public, each release signs `SHA256SUMS` with ed25519 (`tools/sign`, key in the `SIGNING_KEY` Actions secret). The public key is built into the exe from the `RELEASE_PUBKEY` Actions variable (`-X …/internal/update.PublicKey`). A build with a key refuses a release whose `SHA256SUMS.sig` is missing or doesn't verify, so tampering with the public repo can't push an update. Local builds have no key and don't require signatures. `antro release-key` prints a new pair for the one-time setup.
 
 **Visible:** Settings → Updates shows current version, last check, latest release notes, mode, and history; the activity log records "updated antro v0.1.0 → v0.2.0".
 

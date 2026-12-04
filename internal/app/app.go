@@ -288,8 +288,11 @@ func (a *App) close() {
 // the person.
 func (a *App) notice(ctx context.Context) (string, string) {
 	st := a.Updates.Status(ctx)
-	if st.Ready != "" && st.Mode == update.Ask {
-		return "antro " + st.Ready + " is ready · Install", "/settings"
+	switch {
+	case st.Ready != "" && st.Mode != update.Auto:
+		return "Update ready: antro " + st.Ready + " · Install", "/settings#updates"
+	case st.Available && st.Latest != nil:
+		return "Update available: antro " + st.Latest.Version, "/settings#updates"
 	}
 	return "", ""
 }

@@ -60,8 +60,8 @@ func Default() Config {
 	return Config{
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
-		Data:    Data{Dir: dir}, // MediaDir follows Dir unless set; see Load
-		Update:  Update{Repo: "EntropicEquanimity/antro"},
+		Data:    Data{Dir: dir},                                    // MediaDir follows Dir unless set; see Load
+		Update:  Update{Repo: "EntropicEquanimity/antro-releases"}, // public, binaries only
 	}
 }
 
