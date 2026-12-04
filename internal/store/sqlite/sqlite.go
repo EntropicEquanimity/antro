@@ -129,3 +129,10 @@ func (d *DB) SchemaVersion(ctx context.Context) (int, error) {
 	err := d.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v)
 	return int(v.Int64), err
 }
+
+// BackupTo writes a consistent copy of the database to path, which must not
+// exist yet. It is safe while antro runs.
+func (d *DB) BackupTo(ctx context.Context, path string) error {
+	_, err := d.db.ExecContext(ctx, `VACUUM INTO ?`, path)
+	return err
+}

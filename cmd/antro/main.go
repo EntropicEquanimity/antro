@@ -10,11 +10,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/app"
 	"github.com/EntropicEquanimity/antro/internal/config"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
+	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/version"
 	_ "time/tzdata" // time zones work on Windows without a system tz database
 )
@@ -28,6 +31,7 @@ Usage:
   antro open [--config path] [--port n]                    open the dashboard, starting antro first if needed
   antro stop [--config path] [--port n]                    stop the running antro gracefully
   antro restart [--config path] [--port n]                 stop antro, then start it again in the background
+  antro rollback [--config path] [--port n]                undo the last self-update (previous build and database)
   antro version                                            print the version
   antro mcp                                                MCP server for agents (arrives in M6)
 
@@ -54,6 +58,8 @@ func main() {
 		err = stopCmd(args)
 	case "restart":
 		err = restartCmd(args)
+	case "rollback":
+		err = rollbackCmd(args)
 	case "version":
 		fmt.Println("antro", version.Version)
 	case "mcp":
@@ -157,6 +163,10 @@ func serve(args []string) error {
 	if a.RestartRequested() {
 		// Let go of the database first; the new copy waits for the port.
 		a.Close()
+		if aerr := a.RunAfterStop(); aerr != nil {
+			fmt.Fprintln(os.Stderr, "antro:", aerr)
+			err = errors.Join(err, aerr)
+		}
 		if !*background {
 			fmt.Println("Restarting antro in the background...")
 		}
@@ -265,4 +275,30 @@ func parseCommon(name string, args []string) (common, config.Config, error) {
 	}
 	cfg, err := c.load()
 	return c, cfg, err
+}
+
+// rollbackCmd undoes the last self-update: stops antro, puts the previous
+// build and the pre-update database back, and starts it again.
+func rollbackCmd(args []string) error {
+	c, cfg, err := parseCommon("rollback", args)
+	if err != nil {
+		return err
+	}
+	if _, err := launcher.Stop(cfg.Server.Port); err != nil {
+		return err
+	}
+	exe, err := launcher.Exe()
+	if err != nil {
+		return err
+	}
+	step, err := update.RollbackOffline(cfg.Data.Dir, filepath.Join(cfg.Data.Dir, "antro.db"), update.Files{Exe: exe}, time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Rolled back from %s to %s.\n", step.To, step.From)
+	if err := launcher.Start(cfg.Server.Port, c.passThrough()); err != nil {
+		return err
+	}
+	fmt.Println("antro is running again at", launcher.URL(cfg.Server.Port))
+	return nil
 }

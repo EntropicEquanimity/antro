@@ -1,0 +1,225 @@
+package update
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Release is one published build.
+type Release struct {
+	Version    string    `json:"version"`
+	Notes      string    `json:"notes"`
+	URL        string    `json:"url"`
+	Published  time.Time `json:"published"`
+	Prerelease bool      `json:"prerelease"`
+	Assets     []Asset   `json:"-"`
+}
+
+// Asset is a file attached to a release.
+type Asset struct {
+	ID   int64
+	Name string
+	Size int64
+}
+
+// Asset returns the asset called name.
+func (r Release) Asset(name string) (Asset, bool) {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return Asset{}, false
+}
+
+var (
+	// ErrNoRelease means the repo has no (matching) release yet.
+	ErrNoRelease = errors.New("no release has been published yet")
+	// ErrNoToken means no GitHub token was entered.
+	ErrNoToken = errors.New("enter a GitHub token in Settings → Updates first")
+	// ErrBadToken means GitHub refused the token.
+	ErrBadToken = errors.New("GitHub did not accept the token; check it hasn't expired and has Contents: read-only on the antro repo")
+	// ErrNoAccess means the token works but can't see the repo.
+	ErrNoAccess = errors.New("the token can't see the antro repo; give it access to that repository")
+)
+
+// Source is where builds come from.
+type Source interface {
+	// Latest returns the newest release, including pre-releases if asked.
+	Latest(ctx context.Context, token string, prerelease bool) (Release, error)
+	// Download writes an asset to w.
+	Download(ctx context.Context, token string, a Asset, w io.Writer) error
+	// CheckAccess verifies the token can read the repo.
+	CheckAccess(ctx context.Context, token string) error
+}
+
+// GitHubReleases reads releases of a (private) GitHub repo with a
+// fine-grained token that has Contents: read-only.
+type GitHubReleases struct {
+	Repo    string // owner/name
+	APIBase string // default https://api.github.com
+	HTTP    *http.Client
+}
+
+func (g GitHubReleases) base() string {
+	if g.APIBase != "" {
+		return g.APIBase
+	}
+	return "https://api.github.com"
+}
+
+func (g GitHubReleases) client() *http.Client {
+	if g.HTTP != nil {
+		return g.HTTP
+	}
+	return &http.Client{Timeout: 10 * time.Minute}
+}
+
+func (g GitHubReleases) get(ctx context.Context, token, path, accept string) (*http.Response, error) {
+	if token == "" {
+		return nil, ErrNoToken
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.base()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", accept)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "antro-updater")
+	resp, err := g.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return resp, nil
+	case http.StatusUnauthorized:
+		resp.Body.Close()
+		return nil, ErrBadToken
+	case http.StatusForbidden, http.StatusNotFound:
+		resp.Body.Close()
+		return nil, &statusError{resp.StatusCode}
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	resp.Body.Close()
+	return nil, fmt.Errorf("GitHub answered %s: %s", resp.Status, b)
+}
+
+type statusError struct{ code int }
+
+func (e *statusError) Error() string { return "GitHub answered " + strconv.Itoa(e.code) }
+
+func isStatus(err error, code int) bool {
+	var s *statusError
+	return errors.As(err, &s) && s.code == code
+}
+
+type ghRelease struct {
+	TagName     string    `json:"tag_name"`
+	Body        string    `json:"body"`
+	HTMLURL     string    `json:"html_url"`
+	Draft       bool      `json:"draft"`
+	Prerelease  bool      `json:"prerelease"`
+	PublishedAt time.Time `json:"published_at"`
+	Assets      []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	} `json:"assets"`
+}
+
+func (r ghRelease) release() Release {
+	out := Release{Version: r.TagName, Notes: r.Body, URL: r.HTMLURL, Published: r.PublishedAt, Prerelease: r.Prerelease}
+	for _, a := range r.Assets {
+		out.Assets = append(out.Assets, Asset{ID: a.ID, Name: a.Name, Size: a.Size})
+	}
+	return out
+}
+
+// CheckAccess implements Source.
+func (g GitHubReleases) CheckAccess(ctx context.Context, token string) error {
+	resp, err := g.get(ctx, token, "/repos/"+g.Repo, "application/vnd.github+json")
+	if isStatus(err, 404) || isStatus(err, 403) {
+		return ErrNoAccess
+	}
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+// Latest implements Source.
+func (g GitHubReleases) Latest(ctx context.Context, token string, prerelease bool) (Release, error) {
+	if !prerelease {
+		resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases/latest", "application/vnd.github+json")
+		if isStatus(err, 404) {
+			// Either no release yet or no access; tell them apart.
+			if aerr := g.CheckAccess(ctx, token); aerr != nil {
+				return Release{}, aerr
+			}
+			return Release{}, ErrNoRelease
+		}
+		if err != nil {
+			return Release{}, err
+		}
+		defer resp.Body.Close()
+		var r ghRelease
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+			return Release{}, err
+		}
+		return r.release(), nil
+	}
+	resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases?per_page=30", "application/vnd.github+json")
+	if isStatus(err, 404) || isStatus(err, 403) {
+		return Release{}, ErrNoAccess
+	}
+	if err != nil {
+		return Release{}, err
+	}
+	defer resp.Body.Close()
+	var list []ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return Release{}, err
+	}
+	var best *ghRelease
+	var bestV Version
+	for i, r := range list {
+		v, ok := ParseVersion(r.TagName)
+		if r.Draft || !ok {
+			continue
+		}
+		if best == nil || bestV.Less(v) {
+			best, bestV = &list[i], v
+		}
+	}
+	if best == nil {
+		return Release{}, ErrNoRelease
+	}
+	return best.release(), nil
+}
+
+// Download implements Source. GitHub redirects to a storage URL; Go drops
+// the Authorization header on that cross-host redirect, as storage expects.
+func (g GitHubReleases) Download(ctx context.Context, token string, a Asset, w io.Writer) error {
+	resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases/assets/"+strconv.FormatInt(a.ID, 10), "application/octet-stream")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	n, err := io.Copy(w, resp.Body)
+	if err != nil {
+		return err
+	}
+	if a.Size > 0 && n != a.Size {
+		return fmt.Errorf("download of %s stopped at %d of %d bytes", a.Name, n, a.Size)
+	}
+	return nil
+}
