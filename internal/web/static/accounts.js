@@ -97,11 +97,60 @@
   const dlg = $('#upload-dialog'), form = $('#upload-form');
   $$('[data-upload]').forEach(b => b.addEventListener('click', () => {
     form.reset();
+    $$('.drop').forEach(z => { z.classList.remove('has-file', 'over'); $('.drop-status', z).textContent = ''; });
     form.account.value = b.dataset.upload;
     $('#upload-to').textContent = b.dataset.name;
     $('#upload-problems').textContent = '';
     dlg.showModal();
   }));
+  // Drop zones: browsers never reveal a dropped file's path, so the file is
+  // copied into antro's media folder and the copy's path fills the field.
+  let copying = 0;
+  const sizeMB = n => (n / 1048576).toFixed(1) + ' MB';
+  function sendFile(zone, file) {
+    const input = form[zone.dataset.drop], status = $('.drop-status', zone), bar = $('.bar', zone), fill = $('.bar i', zone);
+    const accept = zone.dataset.accept.split(',');
+    const ok = accept.some(a => a.endsWith('/*') ? file.type.startsWith(a.slice(0, -1)) : file.type === a);
+    if (!ok) { status.textContent = file.name + ' is not the right kind of file.'; status.className = 'drop-status small err'; return; }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/v1/media?name=' + encodeURIComponent(file.name));
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    status.className = 'drop-status small muted';
+    status.textContent = 'Copying ' + file.name + '…';
+    bar.classList.remove('hidden'); fill.style.width = '0%';
+    copying++; $('#upload-go').disabled = true;
+    xhr.upload.onprogress = e => { if (e.lengthComputable) fill.style.width = Math.floor(e.loaded * 100 / e.total) + '%'; };
+    xhr.onloadend = () => {
+      copying--; if (!copying) $('#upload-go').disabled = false;
+      bar.classList.add('hidden');
+      let data = {}; try { data = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status === 201) {
+        input.value = data.path;
+        status.textContent = '✓ ' + file.name + ' (' + sizeMB(file.size) + ')';
+        zone.classList.add('has-file');
+        if (zone.dataset.drop === 'file' && !form.title.value) form.title.value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      } else {
+        status.className = 'drop-status small err';
+        status.textContent = 'Could not copy ' + file.name + ': ' + ((data.error && data.error.message) || xhr.statusText || 'antro did not answer');
+      }
+    };
+    xhr.send(file);
+  }
+  $$('.drop').forEach(zone => {
+    const picker = $('input[type=file]', zone);
+    $('[data-pick]', zone).addEventListener('click', () => picker.click());
+    picker.addEventListener('change', () => { if (picker.files[0]) sendFile(zone, picker.files[0]); picker.value = ''; });
+    ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => zone.addEventListener(t, () => zone.classList.remove('over')));
+    zone.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) sendFile(zone, f); });
+  });
+  // A file dropped beside a zone shouldn't make the browser open it.
+  ['dragover', 'drop'].forEach(t => dlg.addEventListener(t, e => e.preventDefault()));
+
+  // YouTube can only schedule a video to go public.
+  form.release_at.addEventListener('change', () => {
+    if (form.release_at.value) form.privacy.value = 'public';
+  });
   form.addEventListener('submit', async e => {
     if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();

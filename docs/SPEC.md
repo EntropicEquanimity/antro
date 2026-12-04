@@ -483,6 +483,7 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `POST /accounts/{id}/uploads`, `GET /uploads[/{id}]` | M1 test upload of a local file with progress (replaced by posts in M2) | person only |
 | `GET /events/stream` | Server-sent events for live progress | dashboard only |
 | `GET /health` | Liveness, version, and an `instance` id that changes on every start | yes |
+| `POST /media?name=` | Raw file body from a drag and drop; stored as `media/incoming/<time>-<name>`, answers `{path}` (browsers never reveal a dropped file's path) | person only (dashboard) |
 | `POST /system/stop`, `POST /system/restart` | Graceful stop, or stop and start again; answers 202 then shuts down | person only (dashboard and CLI) |
 
 Errors: `{ "error": { "code": "quota_exceeded", "message": "...", "details": {...} } }` with an HTTP status that matches.
