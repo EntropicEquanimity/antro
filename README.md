@@ -20,7 +20,7 @@ The shortcut and the sign-in entry point at wherever `antro.exe` was when you ra
 
 ## Connect YouTube
 
-1. Sign in to Google with the account that owns your channels and open [Google Auth Platform → Personal](https://console.cloud.google.com/auth/overview/personal). Choose **Personal** mode and the **Desktop app** client type.
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), create a project with audience **External**, add your Google account as a **test user**, and create an OAuth client of type **Desktop app**. (Personal mode is simpler but only signs in as your own account, so it can't reach Brand Account channels.) In Testing, sign-ins last 7 days; **Publish app** removes that.
 2. Enable **YouTube Data API v3** and **YouTube Analytics API** in that project (APIs & Services → Library).
 3. Download the client JSON and either save it as `%APPDATA%\antro\google-client.json` (picked up on the next start) or paste it on the **Accounts** page.
 4. On **Accounts**, press **Connect YouTube channel** under each brand and pick the channel in Google's chooser.
