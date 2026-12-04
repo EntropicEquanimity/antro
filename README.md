@@ -2,23 +2,43 @@
 
 Local command post for publishing to YouTube, Instagram and Facebook, with manual kits for X and TikTok. See [docs/SPEC.md](docs/SPEC.md).
 
-Status: M0 (app shell) done. Next: M1 (YouTube).
+Status: M1 (YouTube) built: connect channels, resumable uploads, scheduled release with publishAt, quota tracking, channel stats. Next: M2 (content, posts, create flow).
 
 ## Prototype
 
 `prototype/index.html` is a clickable mock of the agent-first dashboard (mock data, no platform calls): Home (approvals, veto countdowns, agent activity), Approvals, Activity, Briefs, Agents (release rules), plus content, calendar and manual posting. Double-click it to open in your browser. Use the "Demo controls" panel to skip time and turn the "PC" off.
 
-## Build and run (M0)
+## Install on Windows (desktop shortcut + start at sign-in)
+
+```powershell
+D:\antro\bin\antro.exe install
+```
+
+That puts an **antro** shortcut on your desktop, makes antro start in the background whenever you sign in to Windows (no console window), and opens the dashboard now. Double-click the shortcut any time to open the dashboard; it starts antro first if it isn't running. Only one copy ever runs. `antro.exe uninstall` removes the shortcut and the start at sign-in and leaves your data alone.
+
+The shortcut and the sign-in entry point at wherever `antro.exe` was when you ran `install`, so rebuild into the same place (`bin\antro.exe`) when updating. To replace a running copy, stop it first (Task Manager, or Settings later), then rebuild.
+
+## Connect YouTube
+
+1. Sign in to Google with the account that owns your channels and open [Google Auth Platform → Personal](https://console.cloud.google.com/auth/overview/personal). Choose **Personal** mode and the **Desktop app** client type.
+2. Enable **YouTube Data API v3** and **YouTube Analytics API** in that project (APIs & Services → Library).
+3. Download the client JSON and either save it as `%APPDATA%\antro\google-client.json` (picked up on the next start) or paste it on the **Accounts** page.
+4. On **Accounts**, press **Connect YouTube channel** under each brand and pick the channel in Google's chooser.
+5. Try **Test upload** with a release time a few minutes ahead, turn the PC off, and check the video goes public.
+
+## Build and run
 
 Needs Go 1.26 or newer.
 
 ```powershell
 cd D:\antro
 go test ./...
-go build -o antro.exe ./cmd/antro
-.\antro.exe            # serves http://127.0.0.1:7373 and opens it on first start
-.\antro.exe version
+go build -o bin\antro.exe ./cmd/antro
+bin\antro.exe            # serves http://127.0.0.1:7373 in this console and opens it on first start
+bin\antro.exe version
 ```
+
+The app icon and version info are embedded through `cmd/antro/rsrc_windows_*.syso`. To change the icon, edit `winres/icon.png` (source art in `assets/antro.png`) and run `go run github.com/tc-hib/go-winres@latest make --in winres/winres.json --out cmd/antro/rsrc --arch amd64,arm64`.
 
 Data lives in `%APPDATA%\antro` (database, logs). Settings can be overridden in `%APPDATA%\antro\config.toml`:
 
@@ -37,7 +57,13 @@ Health check: `curl http://127.0.0.1:7373/api/v1/health`.
 
 | Path | What |
 |---|---|
-| `cmd/antro` | CLI entry point (`serve`, `version`, `mcp` later) |
+| `cmd/antro` | CLI entry point (`serve`, `install`, `uninstall`, `open`, `version`, `mcp` later) |
+| `internal/launcher` | Windows desktop integration: shortcut, start at sign-in, single instance |
+| `internal/accounts` | Connecting accounts (generic OAuth flow), sealed tokens, sessions, stats sync |
+| `internal/platform/youtube` | YouTube module: channel info, resumable upload, publishAt scheduling, thumbnails, stats |
+| `internal/quota` | Per-platform daily quota buckets, checked before every API call |
+| `internal/uploads` | Background uploads with progress (M1 test uploads; M2 posts) |
+| `internal/id` | ULIDs |
 | `internal/app` | Composition root: the only place that picks implementations and wires them |
 | `internal/config` | Defaults + `config.toml` |
 | `internal/clock` | Time source (real or fake, for scheduling tests) |

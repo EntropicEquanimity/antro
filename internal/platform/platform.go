@@ -2,8 +2,10 @@
 // registry of them. Adding a platform = one new package that implements Platform
 // and registers itself; the UI and validation are driven by Capabilities.
 //
-// M0 defines the core of the interface. Publishing, account connection and stats
-// methods are added in M1 (YouTube) as described in docs/SPEC.md §6.
+// The core interface is small. What a platform can do beyond that is expressed as
+// optional interfaces (OAuthConnector, Publisher, StatsSource in contracts.go),
+// which callers discover with a type assertion. A manual platform implements
+// none of them; a future platform that signs in differently adds its own.
 package platform
 
 import (
@@ -45,6 +47,9 @@ type Capabilities struct {
 	Hold         Hold
 	CaptionLimit int
 	TitleLimit   int // 0 = no title field
+	// Fields lists the per-post target fields this platform accepts. The UI and
+	// the API describe a post's form from it; see FieldSpec.
+	Fields []FieldSpec
 }
 
 // Platform is implemented by every platform module.

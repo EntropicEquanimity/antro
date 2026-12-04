@@ -133,11 +133,14 @@ Rules that keep it modular:
 |---|---|
 | `antro serve` | Runs the server, scheduler and stats sync. Default command. |
 | `antro mcp` | Runs the MCP server on stdio; talks to a running `antro serve`. |
-| `antro install-startup` / `uninstall-startup` | Adds/removes a shortcut in the Windows Startup folder so `serve` runs at login. |
+| `antro serve --background` | Same, with no console window; logs only to the log file. What sign-in and the desktop shortcut start. |
+| `antro install` | Windows: adds a per-user Run key value (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) so `serve --background` starts at sign-in, puts an `antro` shortcut (with the app icon) on the desktop, then starts antro and opens the dashboard. Same pattern as BlondieBuilder. |
+| `antro uninstall` | Removes the Run key value and the desktop shortcut. Data is untouched. |
+| `antro open` | What the desktop shortcut runs: starts antro in the background if it isn't answering, waits for it, then opens the dashboard. |
 | `antro backup <path>` | Copies the database (online backup API) and config. Media is not copied. |
 | `antro version` | Prints version. |
 
-The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
+Only one copy runs per PC: `serve` first checks `/api/v1/health` on the port, and if antro already answers it opens the dashboard (unless `--background`) and exits. The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
 
 ### 3.4 Folders
 
@@ -182,9 +185,10 @@ brief          id, brand_id, kind, title, notes, due_at, state (open|claimed|dra
                claimed_by, item_id, created_at
 activity       id, at, actor (person|agent:<name>|system|rule), verb, object_type, object_id, message
 post_event     id, post_id, at, from_state, to_state, actor (person|agent:<name>|system), message
-upload_session post_id, platform_session_url_or_id, bytes_sent, updated_at   (for resuming uploads)
-stat_snapshot  id, account_id, post_id (nullable), at, metric, value     (followers, views, likes, comments, shares, saves, reach, watch_time_min)
-api_usage      platform, account_id, day (platform's reset day), units_used
+upload_session key (post id), platform, state (platform JSON: session URL, file size/mtime), updated_at   (for resuming uploads)
+stat_snapshot  id, account_id, remote_id ('' = account-level), at, metric, value     (followers, views, likes, comments, posts, ...)
+api_usage      platform, bucket, day (in the bucket's reset time zone), units_used
+app_secret     name, ciphertext (vault-sealed), updated_at   (platform app credentials, e.g. the Google OAuth client)
 agent_token    id, name, token_hash, created_at, last_used_at, revoked_at
 setting        key, value
 ```
@@ -279,38 +283,39 @@ What the person sees and can do:
 
 ## 6. Platform module interface
 
-Each platform is a Go package under `internal/platform/<name>` implementing:
+Each platform is a Go package under `internal/platform/<name>`. The required interface is small, and what a platform can do beyond it is a set of **optional interfaces** that callers discover with a type assertion (`internal/platform/contracts.go`). A manual platform (X, TikTok) implements only the core; a platform that signs in some other way adds its own connector interface without touching the others.
 
 ```go
-type Platform interface {
-    ID() string                         // "youtube", "instagram", ...
-    Mode() Mode                         // Auto or Manual
-    Capabilities() Capabilities         // formats, schedule kinds, limits, caption rules
-
-    // Accounts
-    BeginConnect(ctx, redirectURL string) (authURL string, state string, err error)
-    FinishConnect(ctx, state, code string) ([]AccountInfo, Credentials, error)
-    RefreshCredentials(ctx, *Credentials) error
-    AccountProfile(ctx, Account) (Profile, error)   // name, avatar, follower count
-
-    // Publishing (Auto only; Manual returns ErrManual)
-    Validate(ctx, Post, []Media) []Problem           // run at draft time and at Confirm
-    Upload(ctx, Post, []Media, Progress) (Result, error)        // for platform-held or immediate
-    Publish(ctx, Post) (Result, error)                           // for app-held at release time
-    UpdateScheduled(ctx, Post) error
-    CancelScheduled(ctx, Post) error
-
-    // Manual helper
-    PrepareManual(Post, []Media) ManualKit           // text to copy, files to drag, deep link, checklist
-
-    // Stats
-    SyncAccountStats(ctx, Account) ([]Snapshot, error)
-    SyncPostStats(ctx, Account, []Post) ([]Snapshot, error)
-    ListRecentPosts(ctx, Account, since time.Time) ([]RemotePost, error)  // imports posts made outside antro
+type Platform interface {                // required
+    ID() string                          // "youtube", "instagram", ...
+    Mode() Mode                          // Auto or Manual
+    Capabilities() Capabilities          // formats, hold (platform/app/manual), limits, target FieldSpecs
 }
+
+type OAuthConnector interface {          // accounts connect through a browser sign-in
+    Provider() string                    // OAuth app name: "google", "meta" (shared by IG + FB)
+    OAuthConfig(ctx) (*oauth2.Config, error)   // ErrNotConfigured until the platform app is set up
+    AuthOptions() []oauth2.AuthCodeOption
+    Discover(ctx, *http.Client) ([]AccountInfo, error)  // accounts the sign-in grants
+}
+
+type Publisher interface {               // antro publishes itself
+    Validate(ctx, Post) []Problem
+    Upload(ctx, Session, Post, Progress) (Result, error)
+    UpdateScheduled(ctx, Session, Post) error
+    CancelScheduled(ctx, Session, Post) error
+}
+
+type StatsSource interface {
+    AccountStats(ctx, Session) (AccountInfo, Snapshot, error)
+    PostStats(ctx, Session, remoteIDs []string) ([]Snapshot, error)
+}
+// Later: AppPublisher (Publish at release time, M3), ManualHelper (PrepareManual, M4), Importer (ListRecentPosts, M5).
 ```
 
-`Capabilities` drives the UI: which formats an account can receive, which schedule modes it offers, caption length, hashtag limits, and file constraints. The publish form is generated from it, so a new platform needs no UI code beyond an optional icon.
+The accounts service runs the OAuth flow for every `OAuthConnector` (state, PKCE, loopback redirect, sealed token storage, refresh, "needs reconnect" on a revoked sign-in) and hands platforms an authorised `Session` (an `*http.Client` that adds and refreshes the account's token). Platform modules never see the database, the vault or the HTTP server; they get a quota `Spender` and a `ResumeStore` injected.
+
+`Capabilities` drives the UI: which formats an account can receive, which schedule modes it offers, caption length, and the per-post target fields (`FieldSpec`). The publish form is generated from it, so a new platform needs no UI code beyond an optional icon.
 
 ---
 
@@ -321,13 +326,14 @@ Values marked **(verify)** come from current docs but must be checked against th
 ### 7.1 YouTube (auto)
 
 - **API:** YouTube Data API v3 (`videos.insert` resumable upload, `videos.update`, `thumbnails.set`, `playlistItems.insert`, `channels.list`), YouTube Analytics API v2 for views and watch time.
-- **Setup once:** one Google Cloud project, YouTube Data API v3 and YouTube Analytics API enabled, OAuth client of type "Desktop app", consent screen **External** and published **In production** (an app left in "Testing" has its refresh tokens expire after 7 days). The app stays unverified; the person clicks through the "unverified app" warning once per channel. Scopes: `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`, plus `youtube.force-ssl` for editing scheduled videos.
+- **Setup once:** a Google Cloud project made through **Google Auth Platform → Personal mode** with a **Desktop app** OAuth client, plus YouTube Data API v3 and YouTube Analytics API enabled. Personal mode needs no verification and is not subject to the 7-day token expiry of an External app left in "Testing" ([Google](https://support.google.com/cloud/answer/15544987)); in autumn 2026 many people report "Publish app" stuck for personal External apps. Only the Google account that created the project can sign in, which is fine when that account owns both channels (brand accounts are picked in Google's chooser). The client JSON is pasted on the Accounts page or saved as `%APPDATA%\antro\google-client.json` (imported on start) and stored vault-sealed. Scopes: `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`, plus `youtube.force-ssl` for editing scheduled videos.
 - **Sign-in:** OAuth loopback redirect to `http://127.0.0.1:7373/oauth/google/callback`. One sign-in per channel; if a Google account owns several channels (brand accounts), the person picks the channel in Google's chooser.
 - **Formats:** long video and Short. A Short is a vertical (9:16) or square video up to 3 minutes; YouTube decides "Short" from the file, antro adds `#Shorts` to the description only if the person enables it. Carousels: not supported (YouTube community posts have no API).
 - **Target fields:** title (≤100 chars), description (≤5000), tags, category, privacy (public/unlisted/private), release time, made for kids (required yes/no), contains synthetic/altered content (yes/no), playlist(s), custom thumbnail (long videos), notify subscribers, license, default language.
 - **Scheduling:** platform-held. Upload as `private` with `status.publishAt`; YouTube makes it public at that time.
-- **Quota:** default 10,000 units/day per Google Cloud project, reset at midnight Pacific. `videos.insert` cost is listed as **1,600 units (verify)**; some copies of Google's calculator show 100. At 1,600, the project allows about 6 uploads a day across both channels, which is enough for the planned volume. antro tracks units in `api_usage`, shows "uploads left today", and blocks Confirm with a clear message when the next upload would exceed the quota (it offers to schedule the upload for after the reset). Quota extension can be requested free from Google if needed.
-- **Stats:** subscribers, total views (`channels.list`); per-video views, likes, comments (`videos.list`); watch time and views over time (Analytics API).
+- **Quota (verified 2026-12-04, [Google's table](https://developers.google.com/youtube/v3/determine_quota_cost), updated 2026-12-03):** `videos.insert` and `search.list` each have their own bucket of **100 calls a day**; everything else shares **10,000 units a day** (`videos.update` 50, `thumbnails.set` 50, `videos.list`/`channels.list` 1). All reset at midnight Pacific. So both channels together can upload up to 100 videos a day. antro tracks every bucket in `api_usage` before calling, shows them on the Accounts page, and refuses a call that would go over with a clear "quota used up until …" message.
+- **Release and cancel:** a scheduled video can only be scheduled to go **public** (YouTube's `publishAt` rule); antro blocks other combinations at validation. Cancelling a scheduled release sets the video to private with no release time; antro never deletes a video.
+- **Stats:** subscribers, total views, video count (`channels.list`, every 6 hours since M1); per-video views, likes, comments (`videos.list`, 50 per call); watch time and views over time (Analytics API, M5).
 
 ### 7.2 Instagram (auto)
 
@@ -465,7 +471,12 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `POST /posts/{id}/cancel`, `/retry`, `/mark-posted` | Lifecycle actions | **person only** |
 | `GET /posts?state&account&from&to` | Posts list (calendar, queue) | yes |
 | `GET /posts/{id}/events` | Timeline | yes |
-| `GET /usage` | API quota usage per platform | yes |
+| `GET /usage` | API quota usage per platform bucket | yes |
+| `GET /platforms` | Registered platforms with capabilities and target fields | yes |
+| `GET /platform-apps`, `PUT /platform-apps/{name}` | Platform app setup status; save an app's client JSON (sealed) | read only |
+| `POST /accounts/connect` | Start a sign-in `{platform, brand_id}` → `{auth_url}`; the browser returns to `/oauth/{provider}/callback` | person only |
+| `POST /accounts/{id}/sync`, `DELETE /accounts/{id}` | Refresh profile and stats; disconnect | sync: yes; delete: person only |
+| `POST /accounts/{id}/uploads`, `GET /uploads[/{id}]` | M1 test upload of a local file with progress (replaced by posts in M2) | person only |
 | `GET /events/stream` | Server-sent events for live progress | dashboard only |
 | `GET /health` | Liveness and version | yes |
 
@@ -568,7 +579,7 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 
 ## 16. One-time setup the person does (guided in-app)
 
-1. **Google:** create a Google Cloud project → enable YouTube Data API v3 and YouTube Analytics API → OAuth consent screen External, add the person as user, publish to Production → create OAuth client "Desktop app" → paste ID/secret in antro → Connect each channel.
+1. **Google:** Google Auth Platform → Personal mode → Desktop app client → enable YouTube Data API v3 and YouTube Analytics API → paste the client JSON on the Accounts page (or save it as `%APPDATA%\antro\google-client.json`) → Connect each channel.
 2. **Meta:** for each brand create the Facebook Page → switch each Instagram to Creator or Business and link it to that Page → create a Meta developer app (Business) → add Facebook Login for Business and Instagram products → paste app ID/secret in antro → Connect (one login lists all Pages and Instagram accounts) → assign each to its brand.
 3. **X and TikTok:** create the accounts on the platforms (for TikTok brand accounts, a Business account is fine), then add them in antro as manual accounts with their handles. No API setup.
 
@@ -600,13 +611,13 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 | # | Delivers | Done when |
 |---|---|---|
 | M0 | Repo skeleton, config, SQLite + migrations, DPAPI vault, `serve` with empty dashboard shell and `/health` | `antro serve` opens a styled empty dashboard. |
-| M1 | YouTube module: connect both channels, upload private, schedule with publishAt, stats; verify quota cost | A scheduled video goes public with the PC off. |
+| M1 | YouTube module: connect both channels, upload private, schedule with publishAt, stats; verify quota cost. Plus desktop shortcut and start at sign-in. | A scheduled video goes public with the PC off. (Built; waiting on the person's Google setup to prove it live.) |
 | M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. |
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
 | M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. |
-| M7 | Polish: setup guide, backups, startup shortcut, notifications settings, docs | Fresh-PC setup works by following the in-app guide. |
+| M7 | Polish: setup guide, backups, notifications settings, docs (desktop shortcut and start at sign-in shipped early, with M1) | Fresh-PC setup works by following the in-app guide. |
 | M8 | Optional Instagram release relay (§8.1 option C) | An Instagram Reel releases on time with the PC off. |
 
 ---
