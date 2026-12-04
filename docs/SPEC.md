@@ -577,6 +577,34 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 
 ---
 
+## 15.1 Self-update
+
+antro keeps itself up to date from releases of its private GitHub repo. Only people the repo is shared with can download builds, which is the point.
+
+**Pieces (modular, `internal/update`):**
+
+| Piece | Interface | v1 implementation |
+|---|---|---|
+| Where builds come from | `Source`: `Latest(ctx) (Release, error)`, `Download(ctx, Release, io.Writer) error` | `GitHubReleases`: REST `GET /repos/{owner}/{repo}/releases/latest`, asset download through `/releases/assets/{id}` with `Accept: application/octet-stream`, authorised with the token below |
+| How a build is installed | `Installer`: `Install(ctx, path string) error` | `WindowsSwap`: rename the running `antro.exe` to `antro.exe.old` (Windows allows renaming a running exe), move the new file into place, start it detached with the same arguments, then shut down gracefully. The new copy retries the port for 30 s while the old one exits. |
+| When to install | `Policy` | Auto when idle / Ask first / Off (setting) |
+
+**Build side:** a GitHub Actions workflow (`.github/workflows/release.yml`) runs on a `v*` tag: `go vet`, `go test`, cross-builds `antro.exe` (windows/amd64, version from the tag via `-ldflags`), and attaches `antro.exe` and `SHA256SUMS` to the release. Cutting a release = pushing a tag (antro's agents or the person can do it).
+
+**Access:** a fine-grained GitHub personal access token with **Contents: read-only** on this one repo, entered once in Settings → Updates and stored vault-sealed (`app_secret` `github-update-token`). Nothing else is needed on the PC; no GitHub login, no git.
+
+**Checking:** one minute after start, then every 6 hours, plus a "Check now" button. Versions are semantic (`v0.2.0`); antro only moves forward, never to a pre-release unless the "include pre-releases" setting is on. A `dev` build (built locally) never updates itself.
+
+**Installing safely:**
+1. Download to `antro.exe.new` next to the running exe; verify its SHA-256 against `SHA256SUMS`.
+2. Smoke test: run `antro.exe.new version` and require the expected version string.
+3. Wait until idle: no upload in progress and no app-held release or manual reminder due in the next 15 minutes (Auto mode). In Ask-first mode, the dashboard shows "antro vX is ready · Install now" and waits.
+4. Copy `antro.db` to `backups\pre-vX.db` (the new build may run migrations).
+5. Swap and restart as above. The desktop shortcut and the sign-in Run key keep pointing at the same path, so nothing else changes.
+6. The new copy deletes `antro.exe.old` after it has run healthy for 10 minutes. Until then `antro rollback` (and a Settings button) puts the old exe and the pre-update database back.
+
+**Visible:** Settings → Updates shows current version, last check, latest release notes, mode, and history; the activity log records "updated antro v0.1.0 → v0.2.0".
+
 ## 16. One-time setup the person does (guided in-app)
 
 1. **Google:** Google Auth Platform → Personal mode → Desktop app client → enable YouTube Data API v3 and YouTube Analytics API → paste the client JSON on the Accounts page (or save it as `%APPDATA%\antro\google-client.json`) → Connect each channel.
@@ -612,6 +640,7 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 |---|---|---|
 | M0 | Repo skeleton, config, SQLite + migrations, DPAPI vault, `serve` with empty dashboard shell and `/health` | `antro serve` opens a styled empty dashboard. |
 | M1 | YouTube module: connect both channels, upload private, schedule with publishAt, stats; verify quota cost. Plus desktop shortcut and start at sign-in. | A scheduled video goes public with the PC off. (Built; waiting on the person's Google setup to prove it live.) |
+| U1 | Self-update (§15.1): release workflow, `internal/update`, Settings → Updates, token in vault, rollback | Pushing a `v*` tag updates antro on the PC by itself (or after "Install now"), and `antro rollback` restores the previous build. |
 | M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. |
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
@@ -624,7 +653,7 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 
 **Decided 2026-12-04:** agents are the main driver; release autonomy is per account with veto windows (§5.3).
 
-**Build order (decided 2026-12-04):** M0 → M1 → M2 → **M6** → M3 → M4 → M5 → M7 → M8. The agent features (tokens, MCP, release rules, veto windows, briefs, activity, Home and Approvals pages) come right after YouTube upload and the content flow work, because agents are the main driver. M6 starts with YouTube as its only auto platform; Meta, manual platforms and full analytics plug into it afterwards.
+**Build order (decided 2026-12-04; U1 added the same day):** M0 → M1 → **U1** (once M1 is verified live) → M2 → **M6** → M3 → M4 → M5 → M7 → M8. U1 comes first so every later milestone reaches the PC by itself. The agent features (tokens, MCP, release rules, veto windows, briefs, activity, Home and Approvals pages) come right after YouTube upload and the content flow work, because agents are the main driver. M6 starts with YouTube as its only auto platform; Meta, manual platforms and full analytics plug into it afterwards.
 
 ## 20. Open questions for the person
 
