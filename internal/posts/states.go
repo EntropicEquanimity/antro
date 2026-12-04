@@ -37,11 +37,18 @@ const (
 const (
 	ActorPerson = "person"
 	ActorSystem = "system"
+	ActorRule   = "rule"
 )
+
+// IsAgent reports whether an actor is an agent ("agent:<name>").
+func IsAgent(actor string) bool { return len(actor) > 6 && actor[:6] == "agent:" }
 
 // transitions lists the allowed moves. Every move writes a post_event.
 var transitions = map[string][]string{
-	Draft:             {Confirmed, Cancelled},
+	Draft:             {Confirmed, AwaitingApproval, VetoWindow, Cancelled},
+	AwaitingApproval:  {Confirmed, Vetoed, Draft, Cancelled},
+	VetoWindow:        {Confirmed, Vetoed, Draft, AwaitingApproval, Cancelled},
+	Vetoed:            {Draft, AwaitingApproval, VetoWindow, Cancelled},
 	Confirmed:         {Uploading, Draft, Cancelled, Failed},
 	Uploading:         {ScheduledPlatform, Published, Failed, Confirmed, Cancelled},
 	ScheduledPlatform: {Published, Cancelled, Failed},
@@ -77,11 +84,23 @@ var Labels = map[string]string{
 	Cancelled:         "Cancelled",
 }
 
-// Editable reports whether a post's fields can change freely (nothing has
-// reached the platform yet).
+// Editable reports whether the person can change a post's fields freely
+// (nothing has reached the platform yet). Editing a submitted post by hand
+// keeps its state and veto timer (§5.3).
 func Editable(state string) bool {
-	return state == Draft || state == Confirmed || state == Failed || state == Cancelled
+	switch state {
+	case Draft, Confirmed, Failed, Cancelled, AwaitingApproval, VetoWindow, Vetoed:
+		return true
+	}
+	return false
 }
+
+// AgentEditable reports whether an agent may change a post: only before it
+// is submitted, or after a veto. To change a submitted post, withdraw it.
+func AgentEditable(state string) bool { return state == Draft || state == Vetoed }
+
+// Submitted reports whether a post waits for the person or a veto window.
+func Submitted(state string) bool { return state == AwaitingApproval || state == VetoWindow }
 
 // Uploaded reports whether the platform holds the post.
 func Uploaded(state string) bool {
