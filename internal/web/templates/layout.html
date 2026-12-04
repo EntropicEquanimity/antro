@@ -22,7 +22,7 @@
 <main>
   <h1>{{.Page.Title}}</h1>
   {{if eq .Page.Slug "home"}}
-  <div class="banner">antro is running. This is milestone M0: the app shell. Next up is <b>M1</b>, connecting your two YouTube channels and uploading a scheduled video.</div>
+  <div class="banner">antro is running. Milestone M1 is here: set up the Google app and connect your YouTube channels on the <a href="/accounts">Accounts</a> page, then try a scheduled test upload.</div>
   <div class="grid">
     <div class="card"><h2>System</h2>
       <dl class="kv">{{range .Status}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
@@ -30,7 +30,7 @@
     <div class="card"><h2>Build order</h2>
       <ol class="steps">
         <li class="done">M0 · App shell, database, secret vault</li>
-        <li>M1 · YouTube: connect, upload, schedule</li>
+        <li class="done">M1 · YouTube: connect, upload, schedule</li>
         <li>M2 · Content, posts, create flow, confirm</li>
         <li>M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
         <li>M3 · Instagram and Facebook</li>
@@ -40,6 +40,8 @@
       </ol>
     </div>
   </div>
+  {{else if .Body}}
+  {{.Body}}
   {{else}}
   <div class="card empty">
     <p><b>{{.Page.Title}}</b> arrives in <b>{{.Page.Milestone}}</b>.</p>
