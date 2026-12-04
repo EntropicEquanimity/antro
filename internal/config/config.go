@@ -18,6 +18,14 @@ type Config struct {
 	General General `toml:"general"`
 	Server  Server  `toml:"server"`
 	Data    Data    `toml:"data"`
+	Update  Update  `toml:"update"`
+}
+
+// Update holds where self-updates come from (docs/SPEC.md §15.1). The
+// GitHub token lives in the vault, not here.
+type Update struct {
+	Repo    string `toml:"repo"`     // owner/name of the GitHub repo whose releases antro installs
+	APIBase string `toml:"api_base"` // GitHub API address; only changed for testing
 }
 
 // General holds person-facing preferences.
@@ -53,6 +61,7 @@ func Default() Config {
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
 		Data:    Data{Dir: dir}, // MediaDir follows Dir unless set; see Load
+		Update:  Update{Repo: "EntropicEquanimity/antro"},
 	}
 }
 

@@ -77,3 +77,10 @@ dialog .row label{flex:1}
 .drop.has-file{border-style:solid}
 .drop .drop-status{margin-top:6px} .drop .err{color:#ff6b6b}
 .drop .bar{height:6px;background:var(--panel2);border-radius:3px;margin-top:8px;overflow:hidden} .drop .bar i{display:block;height:100%;width:0;background:var(--accent)}
+.dot.ok{background:#3ecf8e} a.pill.notice{color:var(--text);text-decoration:none;border-color:#3ecf8e}
+#updates h3{font-size:14px;margin:18px 0 6px}
+#updates label.inline{display:flex;gap:8px;align-items:baseline;margin:6px 0}
+#updates .notes{margin:10px 0} #updates .notes pre{white-space:pre-wrap;font:inherit;font-size:13px;color:var(--muted);max-height:240px;overflow:auto}
+#updates .history{margin:0;padding-left:18px} #updates .history li{margin:3px 0}
+#upd-token input{flex:1;width:auto}
+#updates + .card{margin-top:16px}
