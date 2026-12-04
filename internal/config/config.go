@@ -1,0 +1,98 @@
+// Package config loads antro's settings: defaults in code, overrides in config.toml.
+// Each feature owns its own section, so adding a module never touches the others.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Config is the whole configuration file. Secrets never live here (see the vault).
+type Config struct {
+	General General `toml:"general"`
+	Server  Server  `toml:"server"`
+	Data    Data    `toml:"data"`
+}
+
+// General holds person-facing preferences.
+type General struct {
+	TimeZone string `toml:"time_zone"` // IANA name; everything the person sees uses it
+}
+
+// Server holds the local HTTP server settings.
+type Server struct {
+	Port        int  `toml:"port"`
+	OpenBrowser bool `toml:"open_browser"` // open the dashboard on first start
+}
+
+// Data holds where antro keeps its files.
+type Data struct {
+	Dir      string `toml:"dir"`       // database, logs, keys; default %APPDATA%\antro
+	MediaDir string `toml:"media_dir"` // media library; default <Dir>\media
+}
+
+// DefaultDir is %APPDATA%\antro on Windows (os.UserConfigDir elsewhere).
+func DefaultDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = "."
+	}
+	return filepath.Join(base, "antro")
+}
+
+// Default returns the built-in configuration.
+func Default() Config {
+	dir := DefaultDir()
+	return Config{
+		General: General{TimeZone: "Asia/Taipei"},
+		Server:  Server{Port: 7373, OpenBrowser: true},
+		Data:    Data{Dir: dir, MediaDir: filepath.Join(dir, "media")},
+	}
+}
+
+// DefaultPath is where Load looks when no path is given.
+func DefaultPath() string { return filepath.Join(DefaultDir(), "config.toml") }
+
+// Load reads path on top of the defaults. A missing file is not an error.
+func Load(path string) (Config, error) {
+	cfg := Default()
+	if path == "" {
+		path = DefaultPath()
+	}
+	if _, err := toml.DecodeFile(path, &cfg); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return cfg, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if cfg.Data.MediaDir == "" {
+		cfg.Data.MediaDir = filepath.Join(cfg.Data.Dir, "media")
+	}
+	return cfg, cfg.Validate()
+}
+
+// Validate checks values that would otherwise fail later and confusingly.
+func (c Config) Validate() error {
+	if c.Server.Port < 1 || c.Server.Port > 65535 {
+		return fmt.Errorf("server.port %d is out of range", c.Server.Port)
+	}
+	if _, err := time.LoadLocation(c.General.TimeZone); err != nil {
+		return fmt.Errorf("general.time_zone %q: %w", c.General.TimeZone, err)
+	}
+	if c.Data.Dir == "" {
+		return errors.New("data.dir is empty")
+	}
+	return nil
+}
+
+// Location returns the person's time zone. Validate has already checked it.
+func (c Config) Location() *time.Location {
+	loc, err := time.LoadLocation(c.General.TimeZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}

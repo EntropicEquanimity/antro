@@ -1,0 +1,149 @@
+// Package app is antro's composition root: the one place that chooses concrete
+// implementations (SQLite, DPAPI, platform modules, ...) and wires them together.
+// Swapping an implementation means changing this file, not the features.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/EntropicEquanimity/antro/internal/clock"
+	"github.com/EntropicEquanimity/antro/internal/config"
+	"github.com/EntropicEquanimity/antro/internal/events"
+	"github.com/EntropicEquanimity/antro/internal/httpapi"
+	"github.com/EntropicEquanimity/antro/internal/platform"
+	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
+	"github.com/EntropicEquanimity/antro/internal/vault"
+	"github.com/EntropicEquanimity/antro/internal/version"
+	"github.com/EntropicEquanimity/antro/internal/web"
+)
+
+// App holds the running services.
+type App struct {
+	Cfg       config.Config
+	Log       *slog.Logger
+	Clock     clock.Clock
+	Bus       events.Bus
+	Vault     vault.Vault
+	Store     *sqlite.DB
+	Platforms *platform.Registry
+	Handler   http.Handler
+	logFile   io.Closer
+}
+
+// New builds every service from cfg. Call Close when done.
+func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error) {
+	for _, d := range []string{cfg.Data.Dir, cfg.Data.MediaDir, filepath.Join(cfg.Data.Dir, "logs")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	a := &App{Cfg: cfg, Clock: clock.Real{}, Bus: events.NewMemory(), Platforms: platform.NewRegistry()}
+
+	lf, err := os.OpenFile(filepath.Join(cfg.Data.Dir, "logs", "antro-"+time.Now().Format("2006-01-02")+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	a.logFile = lf
+	a.Log = slog.New(slog.NewJSONHandler(io.MultiWriter(lf, logOut), &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	if a.Vault, err = vault.NewDefault(cfg.Data.Dir); err != nil {
+		a.Close()
+		return nil, fmt.Errorf("vault: %w", err)
+	}
+	if err := vault.SelfTest(a.Vault); err != nil {
+		a.Close()
+		return nil, fmt.Errorf("vault self-test (%s): %w", a.Vault.Name(), err)
+	}
+	if a.Store, err = sqlite.Open(ctx, filepath.Join(cfg.Data.Dir, "antro.db")); err != nil {
+		a.Close()
+		return nil, fmt.Errorf("database: %w", err)
+	}
+
+	// Platform modules register here as they arrive (M1: youtube, M3: instagram, facebook, M4: x, tiktok).
+
+	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log})
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log})
+	return a, nil
+}
+
+func (a *App) status(ctx context.Context) []web.StatusItem {
+	db := "ok"
+	if err := a.Store.Ping(ctx); err != nil {
+		db = err.Error()
+	}
+	schema, _ := a.Store.SchemaVersion(ctx)
+	return []web.StatusItem{
+		{Label: "Version", Value: version.Version},
+		{Label: "Address", Value: "http://127.0.0.1:" + strconv.Itoa(a.Cfg.Server.Port)},
+		{Label: "Database", Value: db + " · schema v" + strconv.Itoa(schema)},
+		{Label: "Secret vault", Value: a.Vault.Name()},
+		{Label: "Data folder", Value: a.Cfg.Data.Dir},
+		{Label: "Platforms", Value: strconv.Itoa(len(a.Platforms.All())) + " registered"},
+	}
+}
+
+// URL is the dashboard address.
+func (a *App) URL() string { return "http://127.0.0.1:" + strconv.Itoa(a.Cfg.Server.Port) + "/" }
+
+// Serve runs the HTTP server until ctx is cancelled, then shuts down gracefully.
+// ready, if not nil, is called once the port is listening.
+func (a *App) Serve(ctx context.Context, ready func()) error {
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(a.Cfg.Server.Port))
+	if err != nil {
+		return fmt.Errorf("port %d: %w (is antro already running?)", a.Cfg.Server.Port, err)
+	}
+	srv := &http.Server{Handler: a.Handler, ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
+	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
+	if ready != nil {
+		ready()
+	}
+	select {
+	case err := <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	a.Log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return srv.Shutdown(sctx)
+}
+
+// FirstRun reports whether this is the first start, and records that it happened.
+func (a *App) FirstRun(ctx context.Context) bool {
+	_, done, err := a.Store.Settings().Get(ctx, "first_run_done")
+	if err != nil || done {
+		return false
+	}
+	_ = a.Store.Settings().Set(ctx, "first_run_done", a.Clock.Now().Format(time.RFC3339))
+	return true
+}
+
+// Close releases resources.
+func (a *App) Close() {
+	if a.Store != nil {
+		a.Store.Close()
+	}
+	if a.logFile != nil {
+		a.logFile.Close()
+	}
+}
