@@ -13,7 +13,10 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/store"
 )
 
-type fakeStore struct{ pingErr error }
+type fakeStore struct {
+	store.Store // unused repos panic if called
+	pingErr     error
+}
 
 func (f fakeStore) Settings() store.SettingsRepo { return nil }
 func (f fakeStore) Ping(context.Context) error   { return f.pingErr }
