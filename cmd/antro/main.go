@@ -32,6 +32,7 @@ Usage:
   antro stop [--config path] [--port n]                    stop the running antro gracefully
   antro restart [--config path] [--port n]                 stop antro, then start it again in the background
   antro rollback [--config path] [--port n]                undo the last self-update (previous build and database)
+  antro release-key                                        make a release signing key pair (one-time GitHub setup)
   antro version                                            print the version
   antro mcp                                                MCP server for agents (arrives in M6)
 
@@ -62,6 +63,8 @@ func main() {
 		err = rollbackCmd(args)
 	case "version":
 		fmt.Println("antro", version.Version)
+	case "release-key":
+		err = releaseKey()
 	case "mcp":
 		err = fmt.Errorf("the MCP server arrives in milestone M6")
 	case "help", "-h", "--help":
@@ -300,5 +303,24 @@ func rollbackCmd(args []string) error {
 		return err
 	}
 	fmt.Println("antro is running again at", launcher.URL(cfg.Server.Port))
+	return nil
+}
+
+// releaseKey prints a new signing key pair for the release workflow. It is
+// shown once and stored nowhere.
+func releaseKey() error {
+	seed, pub, err := update.GenerateKey()
+	if err != nil {
+		return err
+	}
+	fmt.Println("Add these in GitHub: repo antro → Settings → Secrets and variables → Actions.")
+	fmt.Println()
+	fmt.Println("Secrets tab → New repository secret, name SIGNING_KEY, value:")
+	fmt.Println(seed)
+	fmt.Println()
+	fmt.Println("Variables tab → New repository variable, name RELEASE_PUBKEY, value:")
+	fmt.Println(pub)
+	fmt.Println()
+	fmt.Println("Keep SIGNING_KEY secret. This window is the only copy; close it when done.")
 	return nil
 }

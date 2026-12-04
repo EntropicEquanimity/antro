@@ -20,22 +20,23 @@
   {{end}}
 
   <div class="row">
-    <button class="btn" id="upd-check"{{if or .Dev (not .HasToken)}} disabled{{end}}>Check now</button>
+    <button class="btn" id="upd-check"{{if .Dev}} disabled{{end}}>Check now</button>
     {{if .CanRollback}}<button class="btn ghost" id="upd-rollback">Roll back to {{.RollbackTo}}</button>{{end}}
     <span class="form-msg small" id="upd-msg"></span>
   </div>
 
   <h3>When to install</h3>
   <form id="upd-mode">
+    <label class="inline"><input type="radio" name="mode" value="ask"{{if eq .Mode "ask"}} checked{{end}}> <span><b>Tell me</b> (default): download it and show "Update ready" in the top bar; you click Install</span></label>
     <label class="inline"><input type="radio" name="mode" value="auto"{{if eq .Mode "auto"}} checked{{end}}> <span><b>Automatically</b> when antro is idle (no upload in progress)</span></label>
-    <label class="inline"><input type="radio" name="mode" value="ask"{{if eq .Mode "ask"}} checked{{end}}> <span><b>Ask me first</b>: download, then wait for "Install now"</span></label>
     <label class="inline"><input type="radio" name="mode" value="off"{{if eq .Mode "off"}} checked{{end}}> <span><b>Off</b>: don't check</span></label>
     <label class="inline"><input type="checkbox" name="pre"{{if .Prerelease}} checked{{end}}> <span>Include pre-releases (tags like v0.3.0-beta.1)</span></label>
   </form>
   <p class="small muted">antro checks a minute after it starts and then every 6 hours. Before installing it backs up the database. The previous version is kept for 10 minutes after an update, so you can roll back.</p>
 
-  <h3>GitHub token {{if .HasToken}}<span class="badge ok">Saved</span>{{else}}<span class="badge warn">Needed</span>{{end}}</h3>
+  <h3>GitHub token {{if .HasToken}}<span class="badge ok">Saved</span>{{else}}<span class="muted small">(not needed for a public releases repo)</span>{{end}}</h3>
   {{if not .HasToken}}
+  <details><summary class="small">Only if updates come from a private repo: how to make a token</summary>
   <ol class="howto">
     <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
     <li>Name it "antro updates", pick the longest expiry, and under <b>Repository access</b> choose <b>Only select repositories</b> → <code>{{.Repo}}</code>.</li>
@@ -47,6 +48,7 @@
     <div class="row"><input type="password" name="token" placeholder="github_pat_…" autocomplete="off" required><button class="btn primary" type="submit">Save token</button></div>
     <p class="form-msg small"></p>
   </form>
+  {{if not .HasToken}}</details>{{end}}
   {{if .HasToken}}<p class="small"><button class="link" id="upd-token-replace">Replace token</button> · <button class="link" id="upd-token-remove">Remove token</button></p>{{end}}
 
   {{if .History}}

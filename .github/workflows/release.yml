@@ -1,6 +1,13 @@
-# Pushing a v* tag (for example v0.2.0) builds antro.exe and publishes it as a
-# GitHub release. Running copies of antro pick it up (docs/SPEC.md §15.1).
-# A tag with a dash (v0.2.0-beta.1) becomes a pre-release.
+# Pushing a v* tag (for example v0.2.0) builds antro.exe, signs SHA256SUMS,
+# and publishes the release twice: here (private, with notes) and in the
+# public releases-only repo that running copies of antro update from
+# (docs/SPEC.md §15.1). A tag with a dash (v0.2.0-beta.1) is a pre-release.
+#
+# One-time setup in this repo's Settings → Secrets and variables → Actions:
+#   secret   SIGNING_KEY     from `antro release-key`
+#   variable RELEASE_PUBKEY  from `antro release-key`
+#   secret   RELEASES_TOKEN  fine-grained token, Contents read/write on the releases repo
+#   variable RELEASES_REPO   optional, default EntropicEquanimity/antro-releases
 name: release
 
 on:
@@ -13,11 +20,20 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'EntropicEquanimity/antro-releases' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check setup
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          RELEASE_PUBKEY: ${{ vars.RELEASE_PUBKEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::Add the SIGNING_KEY secret (run: antro release-key)"; exit 1; }
+          [ -n "$RELEASE_PUBKEY" ] || { echo "::error::Add the RELEASE_PUBKEY variable (run: antro release-key)"; exit 1; }
       - name: Vet and test
         run: |
           go vet ./...
@@ -27,14 +43,31 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: "0"
+          RELEASE_PUBKEY: ${{ vars.RELEASE_PUBKEY }}
         run: |
           mkdir dist
-          go build -trimpath -ldflags "-s -w -X github.com/EntropicEquanimity/antro/internal/version.Version=${GITHUB_REF_NAME}" -o dist/antro.exe ./cmd/antro
+          go build -trimpath -ldflags "-s -w -X github.com/EntropicEquanimity/antro/internal/version.Version=${GITHUB_REF_NAME} -X github.com/EntropicEquanimity/antro/internal/update.PublicKey=${RELEASE_PUBKEY}" -o dist/antro.exe ./cmd/antro
           cd dist && sha256sum antro.exe > SHA256SUMS
-      - name: Publish release
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: go run ./tools/sign dist/SHA256SUMS
+      - name: Publish here (private)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS --verify-tag --generate-notes $pre
+          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig --verify-tag --generate-notes $pre
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body > dist/notes.md
+      - name: Publish to the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::RELEASES_TOKEN is not set; skipped the public release"; exit 0; fi
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          # Private PR links in the notes would 404 there; keep the text.
+          sed -E 's#https://github.com/[^ )]+##g' dist/notes.md > dist/public-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo "$RELEASES_REPO" --title "antro $GITHUB_REF_NAME" --notes-file dist/public-notes.md $pre

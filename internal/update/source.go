@@ -41,8 +41,8 @@ func (r Release) Asset(name string) (Asset, bool) {
 var (
 	// ErrNoRelease means the repo has no (matching) release yet.
 	ErrNoRelease = errors.New("no release has been published yet")
-	// ErrNoToken means no GitHub token was entered.
-	ErrNoToken = errors.New("enter a GitHub token in Settings → Updates first")
+	// ErrNoToken means the repo is private and no GitHub token was entered.
+	ErrNoToken = errors.New("the releases repo is private: enter a GitHub token in Settings → Updates")
 	// ErrBadToken means GitHub refused the token.
 	ErrBadToken = errors.New("GitHub did not accept the token; check it hasn't expired and has Contents: read-only on the antro repo")
 	// ErrNoAccess means the token works but can't see the repo.
@@ -82,14 +82,13 @@ func (g GitHubReleases) client() *http.Client {
 }
 
 func (g GitHubReleases) get(ctx context.Context, token, path, accept string) (*http.Response, error) {
-	if token == "" {
-		return nil, ErrNoToken
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.base()+path, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" { // no token works for a public releases repo
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "antro-updater")
@@ -97,9 +96,14 @@ func (g GitHubReleases) get(ctx context.Context, token, path, accept string) (*h
 	if err != nil {
 		return nil, err
 	}
-	switch resp.StatusCode {
-	case http.StatusOK:
+	switch {
+	case resp.StatusCode == http.StatusOK:
 		return resp, nil
+	case token == "" && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404):
+		resp.Body.Close()
+		return nil, ErrNoToken
+	}
+	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		resp.Body.Close()
 		return nil, ErrBadToken
