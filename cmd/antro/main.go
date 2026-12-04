@@ -6,12 +6,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/EntropicEquanimity/antro/internal/app"
 	"github.com/EntropicEquanimity/antro/internal/config"
+	"github.com/EntropicEquanimity/antro/internal/launcher"
 	"github.com/EntropicEquanimity/antro/internal/version"
 	_ "time/tzdata" // time zones work on Windows without a system tz database
 )
@@ -20,6 +22,9 @@ const usage = `antro: local command post for your social accounts
 
 Usage:
   antro [serve] [--config path] [--port n] [--no-browser]   run the server and dashboard (default)
+  antro install [--config path] [--port n]                 Windows: desktop shortcut + start at sign-in, then open
+  antro uninstall                                          Windows: remove the shortcut and the start at sign-in
+  antro open [--config path] [--port n]                    open the dashboard, starting antro first if needed
   antro version                                            print the version
   antro mcp                                                MCP server for agents (arrives in M6)
 
@@ -36,6 +41,12 @@ func main() {
 	switch cmd {
 	case "serve":
 		err = serve(args)
+	case "install":
+		err = install(args)
+	case "uninstall":
+		err = uninstall()
+	case "open":
+		err = open(args)
 	case "version":
 		fmt.Println("antro", version.Version)
 	case "mcp":
@@ -52,37 +63,141 @@ func main() {
 	}
 }
 
+// common holds the flags every server-related command shares. passThrough
+// rebuilds them so the shortcut and the Run key start antro the same way.
+type common struct {
+	cfgPath string
+	port    int
+}
+
+func (c *common) bind(fs *flag.FlagSet) {
+	fs.StringVar(&c.cfgPath, "config", "", "path to config.toml (default "+config.DefaultPath()+")")
+	fs.IntVar(&c.port, "port", 0, "override server.port")
+}
+
+func (c common) load() (config.Config, error) {
+	cfg, err := config.Load(c.cfgPath)
+	if err != nil {
+		return cfg, err
+	}
+	if c.port != 0 {
+		cfg.Server.Port = c.port
+		if err := cfg.Validate(); err != nil {
+			return cfg, err
+		}
+	}
+	return cfg, nil
+}
+
+func (c common) passThrough() []string {
+	var a []string
+	if c.cfgPath != "" {
+		a = append(a, "--config", c.cfgPath)
+	}
+	if c.port != 0 {
+		a = append(a, "--port", fmt.Sprint(c.port))
+	}
+	return a
+}
+
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	cfgPath := fs.String("config", "", "path to config.toml (default "+config.DefaultPath()+")")
-	port := fs.Int("port", 0, "override server.port")
+	var c common
+	c.bind(fs)
 	noBrowser := fs.Bool("no-browser", false, "don't open the dashboard on first start")
+	background := fs.Bool("background", false, "run with no console window, logging only to the log file (used at sign-in and by the shortcut)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, err := config.Load(*cfgPath)
+	if *background {
+		launcher.HideConsole()
+	}
+	cfg, err := c.load()
 	if err != nil {
 		return err
 	}
-	if *port != 0 {
-		cfg.Server.Port = *port
-		if err := cfg.Validate(); err != nil {
-			return err
+	// One copy per PC: if antro already answers, just show it.
+	if launcher.Running(cfg.Server.Port) {
+		if !*background {
+			fmt.Println("antro is already running at", launcher.URL(cfg.Server.Port))
+			if !*noBrowser {
+				app.OpenBrowser(launcher.URL(cfg.Server.Port))
+			}
 		}
+		return nil
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	a, err := app.New(ctx, cfg, os.Stderr)
+	var logOut io.Writer = os.Stderr
+	if *background {
+		logOut = io.Discard
+	}
+	a, err := app.New(ctx, cfg, logOut)
 	if err != nil {
 		return err
 	}
 	defer a.Close()
 	first := a.FirstRun(ctx)
 	return a.Serve(ctx, func() {
-		fmt.Printf("antro %s is running at %s (Ctrl+C to stop)\n", version.Version, a.URL())
+		if !*background {
+			fmt.Printf("antro %s is running at %s (Ctrl+C to stop)\n", version.Version, a.URL())
+		}
 		if first && cfg.Server.OpenBrowser && !*noBrowser {
 			app.OpenBrowser(a.URL())
 		}
 	})
+}
+
+// install sets antro up like a desktop app: start at sign-in plus a desktop
+// shortcut, then starts it now and opens the dashboard.
+func install(args []string) error {
+	fs := flag.NewFlagSet("install", flag.ContinueOnError)
+	var c common
+	c.bind(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := c.load()
+	if err != nil {
+		return err
+	}
+	if err := launcher.InstallStartup(c.passThrough()); err != nil {
+		return fmt.Errorf("start at sign-in: %w", err)
+	}
+	fmt.Println("antro will start in the background whenever you sign in to Windows.")
+	lnk, err := launcher.CreateShortcut(c.passThrough())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "antro: could not create the desktop shortcut:", err)
+	} else {
+		fmt.Println("Desktop shortcut:", lnk)
+	}
+	fmt.Println("Starting antro now and opening the dashboard...")
+	return launcher.Open(cfg.Server.Port, c.passThrough(), app.OpenBrowser)
+}
+
+// uninstall removes the shortcut and start at sign-in. It leaves your data and
+// any running copy alone.
+func uninstall() error {
+	if err := launcher.UninstallStartup(); err != nil {
+		return err
+	}
+	launcher.RemoveShortcut()
+	fmt.Println("antro will no longer start at sign-in, and the desktop shortcut is gone. Your data is untouched.")
+	return nil
+}
+
+// open is what the desktop shortcut runs.
+func open(args []string) error {
+	fs := flag.NewFlagSet("open", flag.ContinueOnError)
+	var c common
+	c.bind(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := c.load()
+	if err != nil {
+		return err
+	}
+	return launcher.Open(cfg.Server.Port, c.passThrough(), app.OpenBrowser)
 }
