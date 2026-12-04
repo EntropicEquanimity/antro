@@ -65,6 +65,9 @@ func GoogleClientFile(cfg config.Config) string {
 
 // New builds every service from cfg. Call Close when done.
 func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error) {
+	if cfg.Data.MediaDir == "" {
+		cfg.Data.MediaDir = filepath.Join(cfg.Data.Dir, "media")
+	}
 	for _, d := range []string{cfg.Data.Dir, cfg.Data.MediaDir, filepath.Join(cfg.Data.Dir, "logs")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
@@ -124,7 +127,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }

@@ -52,7 +52,7 @@ func Default() Config {
 	return Config{
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
-		Data:    Data{Dir: dir, MediaDir: filepath.Join(dir, "media")},
+		Data:    Data{Dir: dir}, // MediaDir follows Dir unless set; see Load
 	}
 }
 
