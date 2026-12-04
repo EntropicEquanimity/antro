@@ -85,8 +85,13 @@
     <h2>Test upload to <span id="upload-to"></span></h2>
     <p class="small muted">Uploads a video now. With a release time, YouTube keeps it private and makes it public at that time, even if this PC is off.</p>
     <input type="hidden" name="account">
-    <label>Video file (full path on this PC)<input name="file" required placeholder="D:\Videos\devlog-12.mp4"></label>
-    <p class="small muted">Tip: in Explorer, hold Shift, right-click the file and choose <b>Copy as path</b>, then paste here.</p>
+    <div class="drop" data-drop="file" data-accept="video/*">
+      <input type="file" accept="video/*" hidden>
+      <b>Drop the video here</b> <span class="muted">or <button type="button" class="link" data-pick>choose a file</button></span>
+      <div class="drop-status small muted"></div>
+      <div class="bar hidden"><i></i></div>
+    </div>
+    <label>Video file (full path on this PC)<input name="file" required placeholder="Filled in when you drop a file, or paste a path"></label>
     <label>Title<input name="title" maxlength="100" required></label>
     <label>Description<textarea name="description" rows="3"></textarea></label>
     <label>Tags (comma separated)<input name="tags"></label>
@@ -101,7 +106,13 @@
     </fieldset>
     <label class="inline"><input type="checkbox" name="synthetic_media"> Contains altered or synthetic content</label>
     <label class="inline"><input type="checkbox" name="notify_subscribers" checked> Notify subscribers</label>
-    <label>Thumbnail (optional, JPG/PNG up to 2 MB)<input name="thumbnail" placeholder="D:\Videos\thumb.jpg"></label>
+    <div class="drop small-drop" data-drop="thumbnail" data-accept="image/png,image/jpeg">
+      <input type="file" accept="image/png,image/jpeg" hidden>
+      <b>Drop a thumbnail here</b> <span class="muted">(optional, JPG or PNG up to 2 MB) or <button type="button" class="link" data-pick>choose a file</button></span>
+      <div class="drop-status small muted"></div>
+      <div class="bar hidden"><i></i></div>
+    </div>
+    <label>Thumbnail path<input name="thumbnail" placeholder="Filled in when you drop a file, or paste a path"></label>
     <div class="problems" id="upload-problems"></div>
     <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="upload-go" value="go">Upload</button></div>
   </form>
