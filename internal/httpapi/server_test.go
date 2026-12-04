@@ -73,3 +73,34 @@ func TestUnknownAPIIs404JSON(t *testing.T) {
 		t.Fatalf("code %d", w.Code)
 	}
 }
+
+type fakeSystem struct{ stops, restarts int }
+
+func (f *fakeSystem) Stop()    { f.stops++ }
+func (f *fakeSystem) Restart() { f.restarts++ }
+
+func TestSystemEndpoints(t *testing.T) {
+	sys := &fakeSystem{}
+	h := New(Deps{Port: 7373, Store: fakeStore{}, System: sys})
+	for _, path := range []string{"/api/v1/system/stop", "/api/v1/system/restart"} {
+		r := httptest.NewRequest("POST", path, nil)
+		r.Host = "127.0.0.1:7373"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if sys.stops != 1 || sys.restarts != 1 {
+		t.Fatalf("stops %d restarts %d", sys.stops, sys.restarts)
+	}
+	// A page on another site can't stop antro.
+	r := httptest.NewRequest("POST", "/api/v1/system/stop", nil)
+	r.Host = "127.0.0.1:7373"
+	r.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || sys.stops != 1 {
+		t.Fatalf("cross-site stop: %d, stops %d", w.Code, sys.stops)
+	}
+}

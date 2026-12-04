@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,6 +26,8 @@ Usage:
   antro install [--config path] [--port n]                 Windows: desktop shortcut + start at sign-in, then open
   antro uninstall                                          Windows: remove the shortcut and the start at sign-in
   antro open [--config path] [--port n]                    open the dashboard, starting antro first if needed
+  antro stop [--config path] [--port n]                    stop the running antro gracefully
+  antro restart [--config path] [--port n]                 stop antro, then start it again in the background
   antro version                                            print the version
   antro mcp                                                MCP server for agents (arrives in M6)
 
@@ -47,6 +50,10 @@ func main() {
 		err = uninstall()
 	case "open":
 		err = open(args)
+	case "stop":
+		err = stopCmd(args)
+	case "restart":
+		err = restartCmd(args)
 	case "version":
 		fmt.Println("antro", version.Version)
 	case "mcp":
@@ -139,7 +146,7 @@ func serve(args []string) error {
 	}
 	defer a.Close()
 	first := a.FirstRun(ctx)
-	return a.Serve(ctx, func() {
+	err = a.Serve(ctx, func() {
 		if !*background {
 			fmt.Printf("antro %s is running at %s (Ctrl+C to stop)\n", version.Version, a.URL())
 		}
@@ -147,6 +154,17 @@ func serve(args []string) error {
 			app.OpenBrowser(a.URL())
 		}
 	})
+	if a.RestartRequested() {
+		// Let go of the database first; the new copy waits for the port.
+		a.Close()
+		if !*background {
+			fmt.Println("Restarting antro in the background...")
+		}
+		if serr := launcher.StartDetached(launcher.BackgroundArgs(c.passThrough())...); serr != nil {
+			return errors.Join(err, fmt.Errorf("restart: %w", serr))
+		}
+	}
+	return err
 }
 
 // install sets antro up like a desktop app: start at sign-in plus a desktop
@@ -200,4 +218,51 @@ func open(args []string) error {
 		return err
 	}
 	return launcher.Open(cfg.Server.Port, c.passThrough(), app.OpenBrowser)
+}
+
+// stopCmd stops the running antro the same way the dashboard's Quit button does.
+func stopCmd(args []string) error {
+	_, cfg, err := parseCommon("stop", args)
+	if err != nil {
+		return err
+	}
+	if !launcher.Running(cfg.Server.Port) {
+		fmt.Println("antro isn't running.")
+		return nil
+	}
+	fmt.Println("Stopping antro (uploads in progress save their place)...")
+	if _, err := launcher.Stop(cfg.Server.Port); err != nil {
+		return err
+	}
+	fmt.Println("antro has stopped. Start it again with the desktop shortcut or \"antro open\".")
+	return nil
+}
+
+// restartCmd stops antro if it runs, then starts it again in the background.
+// Use it after replacing antro.exe with a new build.
+func restartCmd(args []string) error {
+	c, cfg, err := parseCommon("restart", args)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Restarting antro...")
+	if _, err := launcher.Stop(cfg.Server.Port); err != nil {
+		return err
+	}
+	if err := launcher.Start(cfg.Server.Port, c.passThrough()); err != nil {
+		return err
+	}
+	fmt.Println("antro is running again at", launcher.URL(cfg.Server.Port))
+	return nil
+}
+
+func parseCommon(name string, args []string) (common, config.Config, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	var c common
+	c.bind(fs)
+	if err := fs.Parse(args); err != nil {
+		return c, config.Config{}, err
+	}
+	cfg, err := c.load()
+	return c, cfg, err
 }
