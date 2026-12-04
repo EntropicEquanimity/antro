@@ -227,7 +227,7 @@ func (y *YouTube) channel(ctx context.Context, c *http.Client) (platform.Account
 		return platform.AccountInfo{}, platform.Snapshot{}, err
 	}
 	if len(out.Items) == 0 {
-		return platform.AccountInfo{}, platform.Snapshot{}, errors.New("this Google account has no YouTube channel; pick the channel in Google's account chooser")
+		return platform.AccountInfo{}, platform.Snapshot{}, errors.New("the account you signed in with has no YouTube channel of its own. If your channel is a Brand Account, pick the channel (not your personal account) in Google's chooser; a Personal-mode Google app can't do that, so use an External app with you as a test user")
 	}
 	ch := out.Items[0]
 	avatar := ""

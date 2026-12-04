@@ -8,8 +8,9 @@
   <p class="muted">The OAuth client is saved (encrypted). You can connect channels below. <button class="link" data-toggle="replace-{{.Name}}">Replace it</button></p>
   {{else}}
   <ol class="howto">
-    <li>Sign in to Google with the account that owns your channels and open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google Auth Platform → Personal</a>. Choose <b>Personal</b> mode and the <b>Desktop app</b> client type. (Personal mode keeps the sign-in from expiring every 7 days.)</li>
+    <li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, create a project with audience <b>External</b> and add your Google account under <b>Audience → Test users</b>. Then create an OAuth client of type <b>Desktop app</b>. (Personal mode only works if your channel is on your own Google account, not a Brand Account.)</li>
     <li>In that project enable <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b> (APIs &amp; Services → Library).</li>
+    <li>While the app is in <b>Testing</b>, Google ends the sign-in after 7 days and antro marks the channel "Needs reconnect". <b>Publish app</b> (Audience page) removes that limit.</li>
     <li>Download the client's JSON. Either save it as <code>{{.FileHint}}</code> and restart antro, or paste it here.</li>
   </ol>
   {{end}}
