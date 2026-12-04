@@ -4,3 +4,8 @@
 *.db
 *.log
 .env
+
+# build output
+/antro.exe
+/antro
+/dist/
