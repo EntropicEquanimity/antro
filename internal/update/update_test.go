@@ -347,3 +347,53 @@ func TestDefaultTellsAndPublicRepoNeedsNoToken(t *testing.T) {
 		t.Fatalf("should download and wait: %+v restarts %d", st, r.restarts)
 	}
 }
+
+func TestSignedReleases(t *testing.T) {
+	seed, pub, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSeed, _, _ := GenerateKey()
+	old := PublicKey
+	PublicKey = pub
+	t.Cleanup(func() { PublicKey = old })
+
+	for _, c := range []struct {
+		name, seed, want string
+	}{
+		{"signed", seed, ""},
+		{"unsigned", "", "isn't signed"},
+		{"wrong key", otherSeed, "signature doesn't match"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gh := &fakeGitHub{}
+			gh.publish("v0.2.0", false, "build v0.2.0", "")
+			if c.seed != "" {
+				rel := gh.releases[0]
+				var sumsID int64
+				for _, a := range rel["assets"].([]map[string]any) {
+					if a["name"] == "SHA256SUMS" {
+						sumsID = a["id"].(int64)
+					}
+				}
+				sig, _ := Sign(c.seed, gh.assets[sumsID])
+				gh.assets[99] = []byte(sig)
+				rel["assets"] = append(rel["assets"].([]map[string]any), map[string]any{"id": int64(99), "name": SigAsset, "size": len(sig)})
+			}
+			r := newRig(t, gh, "v0.1.0")
+			err := r.svc.Check(context.Background())
+			if c.want == "" {
+				if err != nil || r.svc.Status(context.Background()).Ready != "v0.2.0" {
+					t.Fatalf("signed release refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want %q", err, c.want)
+			}
+			if _, err := os.Stat(r.files.New()); err == nil {
+				t.Fatal("kept an unverified download")
+			}
+		})
+	}
+}

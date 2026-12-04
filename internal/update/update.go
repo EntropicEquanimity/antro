@@ -332,6 +332,19 @@ func (s *Service) download(ctx context.Context, tok string, rel Release) error {
 	if err := s.o.Source.Download(ctx, tok, sumAsset, &sums); err != nil {
 		return fmt.Errorf("SHA256SUMS: %w", err)
 	}
+	if PublicKey != "" {
+		sigAsset, ok := rel.Asset(SigAsset)
+		if !ok {
+			return fmt.Errorf("release %s isn't signed; not installing it", rel.Version)
+		}
+		var sig strings.Builder
+		if err := s.o.Source.Download(ctx, tok, sigAsset, &sig); err != nil {
+			return fmt.Errorf("%s: %w", SigAsset, err)
+		}
+		if err := Verify(PublicKey, []byte(sums.String()), sig.String()); err != nil {
+			return err
+		}
+	}
 	want := ""
 	sc := bufio.NewScanner(strings.NewReader(sums.String()))
 	for sc.Scan() {

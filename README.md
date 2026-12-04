@@ -55,10 +55,13 @@ Health check: `curl http://127.0.0.1:7373/api/v1/health`.
 
 ### Updates
 
-antro updates itself from GitHub releases of this repo (it's private, so only people it's shared with get builds).
+antro updates itself from signed builds in the public releases-only repo `EntropicEquanimity/antro-releases`; this source repo stays private. No token is needed on the PC.
 
-1. Open **Settings → Updates** and follow the steps to make a fine-grained GitHub token with **Contents: read-only** on this repo, then paste it there.
-2. Pick when to install: tell me (default: "Update ready" appears in the top bar and you click Install), automatically when idle, or off.
+One-time GitHub setup (repo antro → Settings → Secrets and variables → Actions):
+- Run `antro release-key` and add its two values: secret `SIGNING_KEY` and variable `RELEASE_PUBKEY`.
+- Create the public repo `antro-releases` (with a README), then a fine-grained token with **Contents: read and write** on it, and add it as secret `RELEASES_TOKEN`.
+
+On the PC, in **Settings → Updates**, pick when to install: tell me (default: "Update ready" appears in the top bar and you click Install), automatically when idle, or off.
 
 A release is made by pushing a tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow tests, builds `antro.exe` and publishes it. antro checks a minute after it starts and then every 6 hours, or press **Check now**. Before installing it backs up the database; for 10 minutes after an update **Roll back** (or `antro rollback`) restores the previous version and database. Builds without a version tag (`dev`) never update themselves.
 

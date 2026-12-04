@@ -34,8 +34,9 @@
   </form>
   <p class="small muted">antro checks a minute after it starts and then every 6 hours. Before installing it backs up the database. The previous version is kept for 10 minutes after an update, so you can roll back.</p>
 
-  <h3>GitHub token {{if .HasToken}}<span class="badge ok">Saved</span>{{else}}<span class="badge warn">Needed for a private repo</span>{{end}}</h3>
+  <h3>GitHub token {{if .HasToken}}<span class="badge ok">Saved</span>{{else}}<span class="muted small">(not needed for a public releases repo)</span>{{end}}</h3>
   {{if not .HasToken}}
+  <details><summary class="small">Only if updates come from a private repo: how to make a token</summary>
   <ol class="howto">
     <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
     <li>Name it "antro updates", pick the longest expiry, and under <b>Repository access</b> choose <b>Only select repositories</b> → <code>{{.Repo}}</code>.</li>
@@ -47,6 +48,7 @@
     <div class="row"><input type="password" name="token" placeholder="github_pat_…" autocomplete="off" required><button class="btn primary" type="submit">Save token</button></div>
     <p class="form-msg small"></p>
   </form>
+  {{if not .HasToken}}</details>{{end}}
   {{if .HasToken}}<p class="small"><button class="link" id="upd-token-replace">Replace token</button> · <button class="link" id="upd-token-remove">Remove token</button></p>{{end}}
 
   {{if .History}}
