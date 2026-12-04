@@ -16,12 +16,16 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/config"
 	"github.com/EntropicEquanimity/antro/internal/events"
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/platform"
+	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
+	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
+	"github.com/EntropicEquanimity/antro/internal/uploads"
 	"github.com/EntropicEquanimity/antro/internal/vault"
 	"github.com/EntropicEquanimity/antro/internal/version"
 	"github.com/EntropicEquanimity/antro/internal/web"
@@ -36,8 +40,19 @@ type App struct {
 	Vault     vault.Vault
 	Store     *sqlite.DB
 	Platforms *platform.Registry
+	Quota     *quota.Meter
+	Accounts  *accounts.Service
+	Uploads   *uploads.Runner
 	Handler   http.Handler
 	logFile   io.Closer
+	work      context.Context // background work (uploads, sync); ends on shutdown
+	stopWork  context.CancelFunc
+}
+
+// GoogleClientFile is where a downloaded Google OAuth client JSON is picked up
+// on start, as an alternative to pasting it on the Accounts page.
+func GoogleClientFile(cfg config.Config) string {
+	return filepath.Join(cfg.Data.Dir, "google-client.json")
 }
 
 // New builds every service from cfg. Call Close when done.
@@ -69,14 +84,40 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		return nil, fmt.Errorf("database: %w", err)
 	}
 
-	// Platform modules register here as they arrive (M1: youtube, M3: instagram, facebook, M4: x, tiktok).
+	a.work, a.stopWork = context.WithCancel(context.Background())
+	a.Quota = quota.NewMeter(a.Store.Usage(), a.Clock)
+	a.Accounts = accounts.New(accounts.Options{Store: a.Store, Vault: a.Vault, Platforms: a.Platforms, Clock: a.Clock, Bus: a.Bus, Log: a.Log, BaseURL: a.URL()})
 
-	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log})
+	// Platform modules register here (M3: instagram, facebook; M4: x, tiktok).
+	yt := youtube.New(youtube.Options{
+		AppConfig: func(ctx context.Context) ([]byte, error) { return a.Accounts.AppSecret(ctx, youtube.AppSecretName) },
+		Quota:     a.Quota,
+		Resume:    uploads.ResumeStore{Repo: a.Store.UploadSessions(), Platform: youtube.ID, Log: a.Log},
+		Clock:     a.Clock,
+	})
+	a.Quota.Define(youtube.ID, youtube.Buckets()...)
+	if err := a.Platforms.Register(yt); err != nil {
+		a.Close()
+		return nil, err
+	}
+	checkGoogle := func(b []byte) error { _, err := youtube.ParseClientJSON(b); return err }
+	if ok, err := a.Accounts.ImportAppSecretFile(ctx, youtube.AppSecretName, GoogleClientFile(cfg), checkGoogle); err != nil {
+		a.Log.Warn("google-client.json not imported", "err", err)
+	} else if ok {
+		a.Log.Info("imported Google OAuth client from google-client.json")
+	}
+
+	a.Uploads = uploads.NewRunner(a.work, a.Accounts, a.Platforms, a.Store, a.Clock, a.Bus, a.Log)
+
+	apps := []httpapi.AppDef{{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle}}
+	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
+		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps)}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log})
+	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+		Platforms: a.Platforms, Accounts: a.Accounts, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
@@ -111,6 +152,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	go func() { errc <- srv.Serve(ln) }()
 	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
 	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
+	go a.Accounts.RunSync(a.work, 6*time.Hour)
 	if ready != nil {
 		ready()
 	}
@@ -125,7 +167,11 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	a.Log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return srv.Shutdown(sctx)
+	err = srv.Shutdown(sctx)
+	// Uploads stop at their next chunk; their sessions are saved for resuming.
+	a.stopWork()
+	a.Uploads.Wait(30 * time.Second)
+	return err
 }
 
 // FirstRun reports whether this is the first start, and records that it happened.
@@ -140,6 +186,9 @@ func (a *App) FirstRun(ctx context.Context) bool {
 
 // Close releases resources.
 func (a *App) Close() {
+	if a.stopWork != nil {
+		a.stopWork()
+	}
 	if a.Store != nil {
 		a.Store.Close()
 	}
