@@ -24,8 +24,9 @@ type Config struct {
 // Update holds where self-updates come from (docs/SPEC.md §15.1). The
 // GitHub token lives in the vault, not here.
 type Update struct {
-	Repo    string `toml:"repo"`     // owner/name of the GitHub repo whose releases antro installs
-	APIBase string `toml:"api_base"` // GitHub API address; only changed for testing
+	Repo      string `toml:"repo"`       // owner/name of the GitHub repo whose releases antro installs
+	APIBase   string `toml:"api_base"`   // GitHub API address; only changed for testing
+	TagPrefix string `toml:"tag_prefix"` // antro's tags in the shared releases repo
 }
 
 // General holds person-facing preferences.
@@ -60,8 +61,8 @@ func Default() Config {
 	return Config{
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
-		Data:    Data{Dir: dir},                                    // MediaDir follows Dir unless set; see Load
-		Update:  Update{Repo: "EntropicEquanimity/antro-releases"}, // public, binaries only
+		Data:    Data{Dir: dir},                                                         // MediaDir follows Dir unless set; see Load
+		Update:  Update{Repo: "EntropicEquanimity/antro-releases", TagPrefix: "antro-"}, // public, binaries of antro and its offshoots
 	}
 }
 

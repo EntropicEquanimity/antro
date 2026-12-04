@@ -63,7 +63,7 @@ One-time GitHub setup (repo antro → Settings → Secrets and variables → Act
 
 On the PC, in **Settings → Updates**, pick when to install: tell me (default: "Update ready" appears in the top bar and you click Install), automatically when idle, or off.
 
-A release is made by pushing a tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow tests, builds `antro.exe` and publishes it. antro checks a minute after it starts and then every 6 hours, or press **Check now**. Before installing it backs up the database; for 10 minutes after an update **Roll back** (or `antro rollback`) restores the previous version and database. Builds without a version tag (`dev`) never update themselves.
+To release, open [Actions → release → Run workflow](https://github.com/EntropicEquanimity/antro/actions/workflows/release.yml), enter a version such as `v0.2.0`, and run it; the workflow makes the tag. Pushing a `v*` tag yourself works too. The release workflow tests, builds `antro.exe` and publishes it. antro checks a minute after it starts and then every 6 hours, or press **Check now**. Before installing it backs up the database; for 10 minutes after an update **Roll back** (or `antro rollback`) restores the previous version and database. Builds without a version tag (`dev`) never update themselves.
 
 ### Stop and restart
 

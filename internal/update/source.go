@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -62,9 +63,10 @@ type Source interface {
 // GitHubReleases reads releases of a (private) GitHub repo with a
 // fine-grained token that has Contents: read-only.
 type GitHubReleases struct {
-	Repo    string // owner/name
-	APIBase string // default https://api.github.com
-	HTTP    *http.Client
+	Repo      string // owner/name
+	TagPrefix string // this app's tags in a shared releases repo, e.g. "antro-"
+	APIBase   string // default https://api.github.com
+	HTTP      *http.Client
 }
 
 func (g GitHubReleases) base() string {
@@ -160,28 +162,12 @@ func (g GitHubReleases) CheckAccess(ctx context.Context, token string) error {
 	return nil
 }
 
-// Latest implements Source.
+// Latest implements Source. It lists recent releases and picks the highest
+// version whose tag starts with TagPrefix, because one releases repo serves
+// several apps (antro-v0.2.0, studio-v0.3.0, ...). The returned Version has
+// the prefix removed.
 func (g GitHubReleases) Latest(ctx context.Context, token string, prerelease bool) (Release, error) {
-	if !prerelease {
-		resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases/latest", "application/vnd.github+json")
-		if isStatus(err, 404) {
-			// Either no release yet or no access; tell them apart.
-			if aerr := g.CheckAccess(ctx, token); aerr != nil {
-				return Release{}, aerr
-			}
-			return Release{}, ErrNoRelease
-		}
-		if err != nil {
-			return Release{}, err
-		}
-		defer resp.Body.Close()
-		var r ghRelease
-		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-			return Release{}, err
-		}
-		return r.release(), nil
-	}
-	resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases?per_page=30", "application/vnd.github+json")
+	resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases?per_page=100", "application/vnd.github+json")
 	if isStatus(err, 404) || isStatus(err, 403) {
 		return Release{}, ErrNoAccess
 	}
@@ -196,8 +182,11 @@ func (g GitHubReleases) Latest(ctx context.Context, token string, prerelease boo
 	var best *ghRelease
 	var bestV Version
 	for i, r := range list {
-		v, ok := ParseVersion(r.TagName)
-		if r.Draft || !ok {
+		if r.Draft || (r.Prerelease && !prerelease) || !strings.HasPrefix(r.TagName, g.TagPrefix) {
+			continue
+		}
+		v, ok := ParseVersion(strings.TrimPrefix(r.TagName, g.TagPrefix))
+		if !ok || (v.Prerelease() && !prerelease) {
 			continue
 		}
 		if best == nil || bestV.Less(v) {
@@ -207,7 +196,9 @@ func (g GitHubReleases) Latest(ctx context.Context, token string, prerelease boo
 	if best == nil {
 		return Release{}, ErrNoRelease
 	}
-	return best.release(), nil
+	rel := best.release()
+	rel.Version = strings.TrimPrefix(rel.Version, g.TagPrefix)
+	return rel, nil
 }
 
 // Download implements Source. GitHub redirects to a storage URL; Go drops
