@@ -132,13 +132,18 @@ func (s *Service) setting(ctx context.Context, key, def string) string {
 	return v
 }
 
-// Mode returns the install mode (default Auto).
+// DefaultMode is Ask: like Discord, antro checks on start and every few
+// hours, downloads, and shows "update available" in the top bar; the person
+// installs it with one click.
+const DefaultMode = Ask
+
+// Mode returns the install mode.
 func (s *Service) Mode(ctx context.Context) Mode {
-	switch m := Mode(s.setting(ctx, keyMode, string(Auto))); m {
+	switch m := Mode(s.setting(ctx, keyMode, string(DefaultMode))); m {
 	case Auto, Ask, Off:
 		return m
 	}
-	return Auto
+	return DefaultMode
 }
 
 // SetMode stores the install mode and pre-release choice.
@@ -161,7 +166,7 @@ func (s *Service) prerelease(ctx context.Context) bool {
 func (s *Service) token(ctx context.Context) (string, error) {
 	ct, err := s.o.Store.AppSecrets().Get(ctx, TokenSecret)
 	if errors.Is(err, store.ErrNotFound) {
-		return "", ErrNoToken
+		return "", nil // fine for a public releases repo
 	}
 	if err != nil {
 		return "", err

@@ -58,7 +58,7 @@ Health check: `curl http://127.0.0.1:7373/api/v1/health`.
 antro updates itself from GitHub releases of this repo (it's private, so only people it's shared with get builds).
 
 1. Open **Settings → Updates** and follow the steps to make a fine-grained GitHub token with **Contents: read-only** on this repo, then paste it there.
-2. Pick when to install: automatically when idle (default), ask first, or off.
+2. Pick when to install: tell me (default: "Update ready" appears in the top bar and you click Install), automatically when idle, or off.
 
 A release is made by pushing a tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow tests, builds `antro.exe` and publishes it. antro checks a minute after it starts and then every 6 hours, or press **Check now**. Before installing it backs up the database; for 10 minutes after an update **Roll back** (or `antro rollback`) restores the previous version and database. Builds without a version tag (`dev`) never update themselves.
 
