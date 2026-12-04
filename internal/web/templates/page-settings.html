@@ -4,7 +4,7 @@
     <dt>This version</dt><dd>{{.Current}}{{if .Dev}} <span class="muted small">(a local build: it doesn't update itself)</span>{{end}}</dd>
     <dt>Updates from</dt><dd>GitHub releases of <code>{{.Repo}}</code></dd>
     <dt>Last check</dt><dd>{{if .LastCheck.IsZero}}Not yet{{else}}{{local .LastCheck}}{{end}}</dd>
-    <dt>Latest release</dt><dd>{{if .Latest}}{{.Latest.Version}}{{if .Available}} <span class="badge ok">New</span>{{else}} <span class="muted small">(you're up to date)</span>{{end}}{{else if not .LastCheck.IsZero}}{{if not .LastError}}No release published yet{{else}}–{{end}}{{else}}–{{end}}</dd>
+    <dt>Latest release</dt><dd>{{if .Latest}}{{.Latest.Version}}{{if .Available}} <span class="badge ok">New</span>{{else}} <span class="muted small">(you're up to date)</span>{{end}}{{else if not .LastCheck.IsZero}}{{if not .LastError}}None found in this repo yet{{else}}–{{end}}{{else}}–{{end}}</dd>
   </dl>
   {{if .LastError}}<p class="err small">Last check failed: {{.LastError}}</p>{{end}}
   {{if .Busy}}<p class="small muted">Now: {{.Busy}}…</p>{{end}}

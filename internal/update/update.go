@@ -285,6 +285,14 @@ func (s *Service) check(ctx context.Context) error {
 		return err
 	}
 	rel, err := s.o.Source.Latest(ctx, tok, s.prerelease(ctx))
+	if errors.Is(err, ErrNoRelease) {
+		// Forget what an earlier check (or an earlier source) saw, so the page
+		// doesn't keep offering a release that isn't there.
+		s.mu.Lock()
+		s.latest, s.ready = nil, ""
+		s.mu.Unlock()
+		_ = s.o.Store.Settings().Set(ctx, keyLatest, "")
+	}
 	if err != nil {
 		return err
 	}
