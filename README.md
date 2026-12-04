@@ -16,7 +16,7 @@ D:\antro\bin\antro.exe install
 
 That puts an **antro** shortcut on your desktop, makes antro start in the background whenever you sign in to Windows (no console window), and opens the dashboard now. Double-click the shortcut any time to open the dashboard; it starts antro first if it isn't running. Only one copy ever runs. `antro.exe uninstall` removes the shortcut and the start at sign-in and leaves your data alone.
 
-The shortcut and the sign-in entry point at wherever `antro.exe` was when you ran `install`, so rebuild into the same place (`bin\antro.exe`) when updating. To replace a running copy, stop it first (Task Manager, or Settings later), then rebuild.
+The shortcut and the sign-in entry point at wherever `antro.exe` was when you ran `install`, so rebuild into the same place (`bin\antro.exe`) when updating. To replace a running copy, stop it first (**Quit** in the dashboard, or `antro stop`), then rebuild.
 
 ## Connect YouTube
 
@@ -53,11 +53,20 @@ time_zone = "Asia/Taipei"
 
 Health check: `curl http://127.0.0.1:7373/api/v1/health`.
 
+### Stop and restart
+
+- In the dashboard, use **Restart** or **Quit** at the top right.
+- From a terminal: `antro stop` or `antro restart` (run them from `D:\antro\bin`, or with the full path to `antro.exe`).
+- To start antro again after quitting, double-click the desktop shortcut.
+- To update to a new build: `antro stop`, replace `antro.exe`, then double-click the shortcut.
+
+Stopping is safe for scheduled videos: YouTube publishes them on its own. Uploads in progress resume the next time antro starts.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `cmd/antro` | CLI entry point (`serve`, `install`, `uninstall`, `open`, `version`, `mcp` later) |
+| `cmd/antro` | CLI entry point (`serve`, `install`, `uninstall`, `open`, `stop`, `restart`, `version`, `mcp` later) |
 | `internal/launcher` | Windows desktop integration: shortcut, start at sign-in, single instance |
 | `internal/accounts` | Connecting accounts (generic OAuth flow), sealed tokens, sessions, stats sync |
 | `internal/platform/youtube` | YouTube module: channel info, resumable upload, publishAt scheduling, thumbnails, stats |
