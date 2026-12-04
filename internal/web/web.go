@@ -1,0 +1,123 @@
+// Package web serves the dashboard. Pages are server-rendered templates embedded
+// in the binary; adding a page means adding an entry to Pages and, when it gets
+// real content, its own template and handler.
+package web
+
+import (
+	"context"
+	"embed"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/EntropicEquanimity/antro/internal/clock"
+)
+
+//go:embed templates/*.html static/*
+var assets embed.FS
+
+// Page is one entry in the sidebar.
+type Page struct {
+	Slug      string
+	Title     string
+	Icon      string // SVG path data
+	Milestone string // when it gets real content; "" = available now
+	Blurb     string
+}
+
+// Pages is the navigation, in order. It mirrors docs/SPEC.md §13 and the prototype.
+var Pages = []Page{
+	{"home", "Home", "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z", "", ""},
+	{"approvals", "Approvals", "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z", "M6", "Posts agents submitted that wait for you, and veto countdowns."},
+	{"activity", "Activity", "M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z", "M6", "Everything agents, rules and you have done."},
+	{"briefs", "Briefs", "M19 3h-4.2A3 3 0 0 0 12 1a3 3 0 0 0-2.8 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 14H7v-2h10zm0-4H7v-2h10zm0-4H7V7h10z", "M6", "Requests from you to agents."},
+	{"content", "Content", "M4 6h16v12H4zm2 2v8h12V8zm3 1.5 5 2.5-5 2.5z", "M2", "Videos, Shorts and carousels across every account."},
+	{"calendar", "Calendar", "M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14z", "M5", "Scheduled and published posts by day."},
+	{"analytics", "Analytics", "M5 9h3v10H5zm5.5-5h3v15h-3zM16 13h3v6h-3z", "M5", "Followers and views over time."},
+	{"manual", "Manual queue", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z", "M4", "X and TikTok posts to make by hand."},
+	{"accounts", "Accounts", "M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z", "M1", "Connect brands and their platform accounts."},
+	{"agents", "Agents", "M20 9V7a2 2 0 0 0-2-2h-3V3h-2v2h-2V3H9v2H6a2 2 0 0 0-2 2v2H2v2h2v2H2v2h2v2a2 2 0 0 0 2 2h3v2h2v-2h2v2h2v-2h3a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9zm-4 6H8V9h8z", "M6", "Agent tokens, release rules and guardrails."},
+	{"settings", "Settings", "M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z", "M7", "Time zone, storage, notifications, backups."},
+}
+
+// StatusItem is one line on the Home page's system card.
+type StatusItem struct{ Label, Value string }
+
+// Options configure the UI.
+type Options struct {
+	Version  string
+	Location *time.Location
+	Clock    clock.Clock
+	Status   func(ctx context.Context) []StatusItem
+	Log      *slog.Logger
+}
+
+type handler struct {
+	opt  Options
+	tmpl *template.Template
+	mux  *http.ServeMux
+}
+
+// New returns the dashboard handler.
+func New(opt Options) (http.Handler, error) {
+	if opt.Clock == nil {
+		opt.Clock = clock.Real{}
+	}
+	if opt.Location == nil {
+		opt.Location = time.UTC
+	}
+	if opt.Log == nil {
+		opt.Log = slog.Default()
+	}
+	tmpl, err := template.ParseFS(assets, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	h := &handler{opt: opt, tmpl: tmpl, mux: http.NewServeMux()}
+	static, _ := fs.Sub(assets, "static")
+	h.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	h.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { h.render(w, r, "home") })
+	h.mux.HandleFunc("GET /{page}", func(w http.ResponseWriter, r *http.Request) { h.render(w, r, r.PathValue("page")) })
+	return h.mux, nil
+}
+
+type view struct {
+	Version string
+	Pages   []Page
+	Page    Page
+	Now     string
+	Zone    string
+	Status  []StatusItem
+}
+
+func (h *handler) render(w http.ResponseWriter, r *http.Request, slug string) {
+	var page *Page
+	for i := range Pages {
+		if Pages[i].Slug == slug {
+			page = &Pages[i]
+		}
+	}
+	if page == nil {
+		http.NotFound(w, r)
+		return
+	}
+	v := view{
+		Version: h.opt.Version,
+		Pages:   Pages,
+		Page:    *page,
+		Now:     h.opt.Clock.Now().In(h.opt.Location).Format("Mon 2 Jan, 15:04"),
+		Zone:    h.opt.Location.String(),
+	}
+	if slug == "home" && h.opt.Status != nil {
+		v.Status = h.opt.Status(r.Context())
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if err := h.tmpl.ExecuteTemplate(w, "layout.html", v); err != nil {
+		h.opt.Log.Error("render", "page", slug, "err", err)
+	}
+}
