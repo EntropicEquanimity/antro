@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/store"
-	"github.com/EntropicEquanimity/antro/internal/uploads"
 )
 
 type fakeAccounts struct {
@@ -46,18 +44,6 @@ func (f *fakeAccounts) SetAppSecret(_ context.Context, n string, raw []byte, che
 }
 func (f *fakeAccounts) HasAppSecret(_ context.Context, n string) bool { return f.secrets[n] != nil }
 
-type fakeUploads struct{ got platform.Post }
-
-func (f *fakeUploads) Start(_ context.Context, id string, p platform.Post) (uploads.Job, error) {
-	f.got = p
-	if p.Title == "" {
-		return uploads.Job{}, &uploads.ErrInvalid{Problems: []platform.Problem{{Field: "title", Message: "A title is required.", Blocking: true}}}
-	}
-	return uploads.Job{ID: "j1", State: uploads.Queued}, nil
-}
-func (f *fakeUploads) Get(id string) uploads.Job { return uploads.Job{} }
-func (f *fakeUploads) List() []uploads.Job       { return nil }
-
 func call(d Deps, method, path, body string) *httptest.ResponseRecorder {
 	h := New(d)
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -70,8 +56,7 @@ func call(d Deps, method, path, body string) *httptest.ResponseRecorder {
 func TestAccountsEndpoints(t *testing.T) {
 	taipei, _ := time.LoadLocation("Asia/Taipei")
 	fa := &fakeAccounts{secrets: map[string][]byte{}}
-	fu := &fakeUploads{}
-	d := Deps{Port: 7373, Store: fakeStore{}, Accounts: fa, Uploads: fu, Location: taipei,
+	d := Deps{Port: 7373, Store: fakeStore{}, Accounts: fa, Location: taipei,
 		Clock: clock.NewFake(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)),
 		Apps: []AppDef{{Name: "google-oauth-client", Label: "Google", Check: func(b []byte) error {
 			if !strings.Contains(string(b), "installed") {
@@ -113,27 +98,6 @@ func TestAccountsEndpoints(t *testing.T) {
 		t.Fatalf("quota error should be 429, got %d", w.Code)
 	}
 
-	// Local release time is read in antro's zone (Taipei, UTC+8); quotes from "Copy as path" are stripped.
-	w = call(d, "POST", "/api/v1/accounts/a1/uploads", `{"file":"\"D:\\v.mp4\"","title":"Devlog","release_at":"2026-12-24T18:00","fields":{"made_for_kids":false}}`)
-	if w.Code != 202 {
-		t.Fatalf("upload: %d %s", w.Code, w.Body)
-	}
-	if fu.got.ReleaseAt == nil || !fu.got.ReleaseAt.Equal(time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)) || fu.got.MediaPath != `D:\v.mp4` {
-		t.Fatalf("post %+v", fu.got)
-	}
-	w = call(d, "POST", "/api/v1/accounts/a1/uploads", `{"file":"x.mp4","title":""}`)
-	var e struct {
-		Error struct {
-			Details []platform.Problem `json:"details"`
-		} `json:"error"`
-	}
-	json.Unmarshal(w.Body.Bytes(), &e)
-	if w.Code != 422 || len(e.Error.Details) != 1 || e.Error.Details[0].Field != "title" {
-		t.Fatalf("problems: %d %s", w.Code, w.Body)
-	}
-	if w := call(d, "POST", "/api/v1/accounts/a1/uploads", `{"file":"x.mp4","title":"t","release_at":"2020-01-01T00:00"}`); w.Code != 422 {
-		t.Fatalf("past release: %d", w.Code)
-	}
 }
 
 type fakeBrands struct{}

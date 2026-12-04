@@ -41,8 +41,8 @@
       {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> subscribers</span><span><b>{{num .Views}}</b> views</span><span><b>{{num .Posts}}</b> videos</span></div>{{end}}
     </div>
     <div class="acct-actions">
-      {{if eq .Status "needs_reauth"}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
-      {{if .CanUpload}}<button class="btn" data-upload="{{.ID}}" data-name="{{.Name}}">Test upload</button>{{end}}
+      {{if or (eq .Status "needs_reauth") (eq .Status "not_connected")}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
+      {{if .CanUpload}}<a class="btn" href="/content#create">Create a post</a>{{end}}
       <button class="btn" data-sync="{{.ID}}">Sync</button>
       <button class="btn ghost" data-disconnect="{{.ID}}" data-name="{{.Name}}">Disconnect</button>
     </div>
@@ -76,46 +76,4 @@
 </section>
 </div>
 
-<section class="card" id="uploads">
-  <h2>Uploads</h2>
-  <div id="upload-list"><p class="muted">No uploads yet. Use <b>Test upload</b> on a channel to try a scheduled video.</p></div>
-</section>
-
-<dialog id="upload-dialog">
-  <form method="dialog" id="upload-form">
-    <h2>Test upload to <span id="upload-to"></span></h2>
-    <p class="small muted">Uploads a video now. With a release time, YouTube keeps it private and makes it public at that time, even if this PC is off.</p>
-    <input type="hidden" name="account">
-    <div class="drop" data-drop="file" data-accept="video/*">
-      <input type="file" accept="video/*" hidden>
-      <b>Drop the video here</b> <span class="muted">or <button type="button" class="link" data-pick>choose a file</button></span>
-      <div class="drop-status small muted"></div>
-      <div class="bar hidden"><i></i></div>
-    </div>
-    <label>Video file (full path on this PC)<input name="file" required placeholder="Filled in when you drop a file, or paste a path"></label>
-    <label>Title<input name="title" maxlength="100" required></label>
-    <label>Description<textarea name="description" rows="3"></textarea></label>
-    <label>Tags (comma separated)<input name="tags"></label>
-    <div class="row">
-      <label>Format<select name="format"><option value="long">Long video</option><option value="short">Short</option></select></label>
-      <label>Visibility after release<select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select></label>
-    </div>
-    <label>Release time ({{.Zone}}; empty = now; YouTube makes a scheduled video public)<input type="datetime-local" name="release_at"></label>
-    <fieldset><legend>Made for kids? (YouTube requires an answer)</legend>
-      <label class="inline"><input type="radio" name="made_for_kids" value="no" required> No</label>
-      <label class="inline"><input type="radio" name="made_for_kids" value="yes"> Yes</label>
-    </fieldset>
-    <label class="inline"><input type="checkbox" name="synthetic_media"> Contains altered or synthetic content</label>
-    <label class="inline"><input type="checkbox" name="notify_subscribers" checked> Notify subscribers</label>
-    <div class="drop small-drop" data-drop="thumbnail" data-accept="image/png,image/jpeg">
-      <input type="file" accept="image/png,image/jpeg" hidden>
-      <b>Drop a thumbnail here</b> <span class="muted">(optional, JPG or PNG up to 2 MB) or <button type="button" class="link" data-pick>choose a file</button></span>
-      <div class="drop-status small muted"></div>
-      <div class="bar hidden"><i></i></div>
-    </div>
-    <label>Thumbnail path<input name="thumbnail" placeholder="Filled in when you drop a file, or paste a path"></label>
-    <div class="problems" id="upload-problems"></div>
-    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" id="upload-go" value="go">Upload</button></div>
-  </form>
-</dialog>
 <script src="/static/accounts.js" defer></script>

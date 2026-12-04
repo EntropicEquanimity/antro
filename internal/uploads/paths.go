@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/EntropicEquanimity/antro/internal/platform"
 )
 
 // Extensions tried when a pasted path has none (Windows Explorer hides them).
@@ -59,17 +57,4 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// cleanPaths applies CleanPath to a post's media and thumbnail.
-func cleanPaths(p *platform.Post) []platform.Problem {
-	var ps []platform.Problem
-	var err error
-	if p.MediaPath, err = CleanPath(p.MediaPath, VideoExts); err != nil {
-		ps = append(ps, platform.Problem{Field: "media", Message: "Video file: " + err.Error(), Blocking: true})
-	}
-	if p.Thumbnail, err = CleanPath(p.Thumbnail, ImageExts); err != nil {
-		ps = append(ps, platform.Problem{Field: "thumbnail", Message: "Thumbnail: " + err.Error(), Blocking: true})
-	}
-	return ps
 }

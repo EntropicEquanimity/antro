@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -22,12 +23,14 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/config"
+	"github.com/EntropicEquanimity/antro/internal/content"
 	"github.com/EntropicEquanimity/antro/internal/events"
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/id"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
+	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
 	"github.com/EntropicEquanimity/antro/internal/update"
@@ -48,7 +51,8 @@ type App struct {
 	Platforms *platform.Registry
 	Quota     *quota.Meter
 	Accounts  *accounts.Service
-	Uploads   *uploads.Runner
+	Posts     *posts.Service
+	Content   *content.Service
 	Updates   *update.Service
 	Handler   http.Handler
 	logFile   io.Closer
@@ -122,7 +126,11 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Log.Info("imported Google OAuth client from google-client.json")
 	}
 
-	a.Uploads = uploads.NewRunner(a.work, a.Accounts, a.Platforms, a.Store, a.Clock, a.Bus, a.Log)
+	a.Posts = posts.New(posts.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
+	a.Content = content.New(content.Options{Store: a.Store, Posts: a.Posts, MediaDir: cfg.Data.MediaDir, Clock: a.Clock, Bus: a.Bus, Log: a.Log,
+		Probe: content.FFProbe(func(ctx context.Context, name string, args ...string) *exec.Cmd {
+			return launcher.Command(ctx, name, args...)
+		})})
 
 	exe, _ := launcher.Exe()
 	a.Updates = update.New(update.Options{
@@ -133,7 +141,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		DataDir: cfg.Data.Dir,
 		DBPath:  filepath.Join(cfg.Data.Dir, "antro.db"),
 		Backup:  a.Store.BackupTo,
-		Busy:    a.uploadsBusy,
+		Busy:    a.Posts.Busy,
 		Smoke: func(ctx context.Context, exe string) (string, error) {
 			out, err := launcher.Command(ctx, exe, "version").CombinedOutput()
 			return string(out), err
@@ -144,13 +152,14 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	apps := []httpapi.AppDef{{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle}}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
 		Notice: a.notice,
-		Data:   map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage}})
+		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
+			"content": a.contentPage, "content-detail": a.contentDetailPage}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
 	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
-		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Uploads: a.Uploads, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
+		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
@@ -197,15 +206,6 @@ func (a *App) RunAfterStop() error {
 	return a.afterStop()
 }
 
-func (a *App) uploadsBusy() bool {
-	for _, j := range a.Uploads.List() {
-		if j.State == uploads.Queued || j.State == uploads.Uploading {
-			return true
-		}
-	}
-	return false
-}
-
 // RestartRequested reports whether Restart was called.
 func (a *App) RestartRequested() bool { return a.restart.Load() }
 
@@ -235,6 +235,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
 	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
+	go a.Posts.Run(a.work)
 	a.Updates.Started(a.work)
 	go a.Updates.Run(a.work)
 	if ready != nil {
@@ -255,7 +256,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	err = srv.Shutdown(sctx)
 	// Uploads stop at their next chunk; their sessions are saved for resuming.
 	a.stopWork()
-	a.Uploads.Wait(30 * time.Second)
+	a.Posts.Wait(30 * time.Second)
 	return err
 }
 
