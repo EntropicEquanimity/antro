@@ -45,6 +45,8 @@ type Brand struct {
 type BrandRepo interface {
 	List(ctx context.Context) ([]Brand, error)
 	Get(ctx context.Context, id string) (Brand, error)
+	Create(ctx context.Context, b Brand) error
+	Update(ctx context.Context, b Brand) error
 }
 
 // Account statuses.

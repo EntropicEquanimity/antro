@@ -31,6 +31,7 @@ type Deps struct {
 	// Feature services; a nil service leaves its endpoints out.
 	Platforms *platform.Registry
 	Accounts  AccountsService
+	Brands    BrandsService
 	Uploads   UploadsService
 	Quota     QuotaReporter
 	Apps      []AppDef
