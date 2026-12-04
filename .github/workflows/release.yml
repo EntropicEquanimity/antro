@@ -13,6 +13,14 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # One-click release: Actions → release → Run workflow, enter a version.
+  # The run creates the tag itself (a tag pushed with GITHUB_TOKEN doesn't
+  # start another run, so this run does the release).
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v0.2.0 (a dash makes it a pre-release: v0.2.0-beta.1)"
+        required: true
 
 permissions:
   contents: write
@@ -22,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASES_REPO: ${{ vars.RELEASES_REPO || 'EntropicEquanimity/antro-releases' }}
+      TAG: ${{ inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -34,10 +43,17 @@ jobs:
         run: |
           [ -n "$SIGNING_KEY" ] || { echo "::error::Add the SIGNING_KEY secret (run: antro release-key)"; exit 1; }
           [ -n "$RELEASE_PUBKEY" ] || { echo "::error::Add the RELEASE_PUBKEY variable (run: antro release-key)"; exit 1; }
+          echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::Version must look like v0.2.0 or v0.2.0-beta.1, got $TAG"; exit 1; }
       - name: Vet and test
         run: |
           go vet ./...
           go test ./...
+      - name: Create the tag (Run workflow only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then echo "::error::$TAG already exists"; exit 1; fi
+          git tag "$TAG"
+          git push origin "$TAG"
       - name: Build antro.exe
         env:
           GOOS: windows
@@ -46,7 +62,7 @@ jobs:
           RELEASE_PUBKEY: ${{ vars.RELEASE_PUBKEY }}
         run: |
           mkdir dist
-          go build -trimpath -ldflags "-s -w -X github.com/EntropicEquanimity/antro/internal/version.Version=${GITHUB_REF_NAME} -X github.com/EntropicEquanimity/antro/internal/update.PublicKey=${RELEASE_PUBKEY}" -o dist/antro.exe ./cmd/antro
+          go build -trimpath -ldflags "-s -w -X github.com/EntropicEquanimity/antro/internal/version.Version=${TAG} -X github.com/EntropicEquanimity/antro/internal/update.PublicKey=${RELEASE_PUBKEY}" -o dist/antro.exe ./cmd/antro
           cd dist && sha256sum antro.exe > SHA256SUMS
       - name: Sign
         env:
@@ -57,17 +73,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig --verify-tag --generate-notes $pre
-          gh release view "$GITHUB_REF_NAME" --json body --jq .body > dist/notes.md
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig --verify-tag --generate-notes $pre
+          gh release view "$TAG" --json body --jq .body > dist/notes.md
       - name: Publish to the public releases repo
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "::warning::RELEASES_TOKEN is not set; skipped the public release"; exit 0; fi
           pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
           # Private PR links in the notes would 404 there; keep the text.
           sed -E 's#https://github.com/[^ )]+##g' dist/notes.md > dist/public-notes.md
-          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
-            --repo "$RELEASES_REPO" --title "antro $GITHUB_REF_NAME" --notes-file dist/public-notes.md $pre
+          # The releases repo is shared by antro and its offshoots, so tags
+          # carry the app: v0.2.0 here becomes antro-v0.2.0 there, and no app
+          # claims the repo's "Latest" badge.
+          gh release create "antro-$TAG" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo "$RELEASES_REPO" --title "antro $TAG" --notes-file dist/public-notes.md --latest=false $pre
