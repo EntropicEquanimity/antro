@@ -135,3 +135,35 @@ func TestAccountsEndpoints(t *testing.T) {
 		t.Fatalf("past release: %d", w.Code)
 	}
 }
+
+type fakeBrands struct{}
+
+func (fakeBrands) Create(_ context.Context, name, color string) (store.Brand, error) {
+	if name == "" {
+		return store.Brand{}, errors.Join(errors.New("invalid brand"), errors.New("a brand name needs 1 to 60 characters"))
+	}
+	return store.Brand{ID: "b3", Name: name}, nil
+}
+func (fakeBrands) Update(_ context.Context, id, name, color string) (store.Brand, error) {
+	if id == "nope" {
+		return store.Brand{}, store.ErrNotFound
+	}
+	return store.Brand{ID: id, Name: name}, nil
+}
+
+func TestBrandEndpoints(t *testing.T) {
+	d := Deps{Port: 7373, Store: fakeStore{}, Accounts: &fakeAccounts{secrets: map[string][]byte{}}, Brands: fakeBrands{}}
+	if w := call(d, "POST", "/api/v1/brands", `{"name":"Blondie Games"}`); w.Code != 201 || !strings.Contains(w.Body.String(), "Blondie Games") {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	w := call(d, "POST", "/api/v1/brands", `{"name":""}`)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "1 to 60 characters") || strings.Contains(w.Body.String(), "invalid brand") {
+		t.Fatalf("invalid: %d %s", w.Code, w.Body)
+	}
+	if w := call(d, "PATCH", "/api/v1/brands/brand-a", `{"name":"Dev Logs"}`); w.Code != 200 {
+		t.Fatalf("rename: %d", w.Code)
+	}
+	if w := call(d, "PATCH", "/api/v1/brands/nope", `{"name":"x"}`); w.Code != 404 {
+		t.Fatalf("missing: %d", w.Code)
+	}
+}
