@@ -6,6 +6,7 @@ package launcher
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -28,21 +29,70 @@ func Running(port int) bool {
 	return resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusServiceUnavailable
 }
 
-// Open is what the desktop shortcut runs: start antro in the background if it
-// isn't running, wait until it answers, then open the dashboard.
+// BackgroundArgs are the arguments for a copy of antro with no window.
+func BackgroundArgs(serveArgs []string) []string {
+	return append([]string{"serve", "--background", "--no-browser"}, serveArgs...)
+}
+
+// Start starts antro in the background if it isn't running, and waits until it
+// answers.
+func Start(port int, serveArgs []string) error {
+	if Running(port) {
+		return nil
+	}
+	if err := StartDetached(BackgroundArgs(serveArgs)...); err != nil {
+		return err
+	}
+	if !waitFor(func() bool { return Running(port) }, 25*time.Second) {
+		return errors.New("antro did not start within 25 seconds; see the log in %APPDATA%\\antro\\logs")
+	}
+	return nil
+}
+
+// Open is what the desktop shortcut runs: Start, then open the dashboard.
 func Open(port int, serveArgs []string, openBrowser func(string)) error {
-	if !Running(port) {
-		if err := StartDetached(append([]string{"serve", "--background", "--no-browser"}, serveArgs...)...); err != nil {
-			return err
-		}
-		deadline := time.Now().Add(15 * time.Second)
-		for !Running(port) {
-			if time.Now().After(deadline) {
-				return errors.New("antro did not start within 15 seconds; see the log in %APPDATA%\\antro\\logs")
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
+	if err := Start(port, serveArgs); err != nil {
+		return err
 	}
 	openBrowser(URL(port))
 	return nil
+}
+
+// StopTimeout covers a graceful stop: open requests finish and uploads save
+// their place, which can take up to a minute.
+const StopTimeout = 75 * time.Second
+
+// Stop asks the running antro on port to shut down and waits until it has.
+// It reports false if antro wasn't running.
+func Stop(port int) (bool, error) {
+	if !Running(port) {
+		return false, nil
+	}
+	c := http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Post(URL(port)+"api/v1/system/stop", "application/json", nil)
+	if err != nil {
+		return true, err
+	}
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return true, errors.New("this copy of antro is too old to stop this way; end antro.exe in Task Manager once")
+	case resp.StatusCode != http.StatusAccepted:
+		return true, fmt.Errorf("antro refused to stop: %s", resp.Status)
+	}
+	if !waitFor(func() bool { return !Running(port) }, StopTimeout) {
+		return true, errors.New("antro is still running after 75 seconds; end antro.exe in Task Manager")
+	}
+	return true, nil
+}
+
+func waitFor(ok func() bool, limit time.Duration) bool {
+	deadline := time.Now().Add(limit)
+	for !ok() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return true
 }
