@@ -1,6 +1,6 @@
 # antro: specification
 
-Status: **draft for review**. No app code is written until this spec is approved.
+Status: **draft for review** (rev 3: agent-first operation, autonomy rules with veto windows, §5.3; rev 2: §8.1 scheduling options). No app code is written until this spec is approved.
 Date: 2026-12-04. Owner: Entropy. Time zone for everything the person sees: Asia/Taipei (UTC+8).
 
 ---
@@ -13,6 +13,8 @@ antro is a program that runs on the person's Windows PC and acts as a command po
 - a **local HTTP API** that does everything the dashboard does;
 - an **MCP wrapper** (`antro mcp`) so AI agents can use that API as tools.
 
+**antro is agent-first.** AI agents do the bulk of the work: they pick topics, write captions, attach finished media, schedule releases and watch performance. The person supervises: they set the rules for what agents may release on their own, approve or veto what the rules hold back, hand agents briefs, and can do anything by hand at any time. The dashboard is built around that: what agents are doing, what is waiting for the person, and what is about to go out.
+
 It publishes automatically to **YouTube, Instagram and Facebook** through their free official APIs, and prepares posts for **X and TikTok**, which the person posts by hand and then logs. Running cost is $0.
 
 ### 1.1 Goals
@@ -20,8 +22,9 @@ It publishes automatically to **YouTube, Instagram and Facebook** through their 
 1. One place to see every account: followers, recent posts, views, and what is scheduled.
 2. One flow to publish a piece of content to many accounts, with per-platform captions and settings.
 3. Scheduled releases, held by the platform wherever the platform supports it, so the PC can be off at release time.
-4. AI agents can research what is performing and **create drafts**, but nothing goes out until the person presses Confirm.
-5. Adding an account is a sign-in. Adding a platform is one new module.
+4. AI agents are the main operators: they can research, draft, schedule and submit posts for release. **Autonomy rules** per brand and platform decide whether a submitted post waits for the person's approval or releases on its own after a **veto window** in which the person can stop it (§5.3).
+5. The person can see every agent action, pause all agents with one switch, and take over any step by hand.
+6. Adding an account is a sign-in. Adding a platform is one new module.
 
 ### 1.2 Non-goals (for v1)
 
@@ -55,7 +58,14 @@ Brands are data, not code: the person can add brand C, or a second account on a 
 | **Manual platform** | Platform where the person posts by hand: X, TikTok. |
 | **Platform-held schedule** | The platform stores the release time and releases on its own (PC can be off). |
 | **App-held schedule** | antro stores the release time and publishes at that time (PC must be on). |
-| **Confirm** | The person's explicit action that turns drafts into uploads/schedules. Only a person can confirm. |
+| **Confirm** | The person releasing their own draft (or an agent's) for upload/scheduling. Same effect as Approve. |
+| **Agent** | An AI program using antro through MCP/API with its own named token (e.g. researcher, editor, publisher). |
+| **Submit** | An agent asking for a draft to be released. The autonomy rule decides what happens next. |
+| **Autonomy rule** | Per account (brand + platform): *Ask me*, *Auto unless I veto*, or *Agents off*. |
+| **Veto window** | Under *Auto unless I veto*: the time before a submitted post auto-approves, during which the person can veto it. |
+| **Approve / Veto** | Person actions on a submitted post. Veto sends it back to the agent with an optional note. |
+| **Brief** | A request from the person to agents ("make a Short about X for brand B by Friday"). Agents claim and fulfil briefs. |
+| **Activity** | The log of every action by agents, the person and the system. |
 
 ---
 
@@ -94,7 +104,30 @@ Brands are data, not code: the person can add brand C, or a second account on a 
 | MCP | Official Go MCP SDK (`github.com/modelcontextprotocol/go-sdk`), stdio transport | Standard way agents connect. |
 | Media probe | `ffprobe` if found on PATH (optional) | Reads duration, resolution, codec for validation and thumbnails. Without it, antro only checks size and extension. |
 
-### 3.2 Processes and commands
+### 3.2 Modularity and extension points
+
+The person expects to change things after using it, so antro is built as a small core with replaceable parts. Every part below sits behind a Go interface, is chosen in one place (the composition root, `internal/app`), and can be added or swapped without touching the rest.
+
+| Extension point | Interface (package) | Today | How to extend |
+|---|---|---|---|
+| Platforms | `platform.Platform` + `platform.Registry` (`internal/platform`) | youtube, instagram, facebook (auto); x, tiktok (manual) | Add a package under `internal/platform/<name>` that implements the interface and registers itself. Capabilities drive the UI and validation, so no UI code is needed. |
+| Release policy | `policy.Policy` (`internal/policy`) | Rules per account: Ask me / Auto unless I veto / Agents off, plus guardrails | Policies are a chain: each guardrail (min window, daily cap, quiet hours, problems) is its own `policy.Rule`; add or remove rules in the chain. A completely different policy can replace the chain. |
+| Agent roles | Data, not code (`agent` table + config) | researcher, editor, publisher | Roles are labels with a description and an optional permission profile; add one in the Agents page. Permissions are checked by capability (`draft`, `submit`, `withdraw`, `claim_brief`, ...), not by role name. |
+| Storage | `store.Store` with per-entity repositories (`internal/store`) | SQLite (`internal/store/sqlite`) | Services depend only on the interfaces; another backend implements the same repositories. Schema changes are new numbered migration files. |
+| Secrets | `vault.Vault` (`internal/vault`) | Windows DPAPI; AES-GCM key file on other OSes (dev and tests) | Implement `Seal`/`Open`. |
+| Events | `events.Bus` (`internal/events`) | In-process pub/sub | Activity log, live dashboard (SSE), notifications and stats all subscribe to domain events (`post.submitted`, `post.approved`, ...) instead of calling each other. New features subscribe without changing the publishers. |
+| Notifications | `notify.Notifier` | Windows toast, in-app bell | Add a notifier (email, Discord, phone push) and subscribe it to events. |
+| Agent access | HTTP API is the single source of truth; MCP is a thin adapter | `antro mcp` | Another agent protocol is another thin adapter over the same API. |
+| UI | Pages are server-rendered templates per feature folder (`internal/web`) | Home, Approvals, Content, ... | Add a page = add a template and a handler; navigation is a list. |
+
+Rules that keep it modular:
+
+- Domain packages (`content`, `posts`, `policy`, `scheduler`, ...) never import a platform package, the database driver or the HTTP layer. Platforms and storage plug in through interfaces.
+- All time comes from a `clock.Clock` so scheduling and veto windows can be tested and simulated (the prototype's "skip time" becomes a test tool).
+- Configuration has defaults in code, overrides in `config.toml`, and per-feature sections, so a new module adds its own section without touching others.
+- Each milestone ships with unit tests for its interfaces, so swapping an implementation is checked by the same tests.
+
+### 3.3 Processes and commands
 
 | Command | What it does |
 |---|---|
@@ -106,7 +139,7 @@ Brands are data, not code: the person can add brand C, or a second account on a 
 
 The tray icon is not in v1; `serve` opens the dashboard in the default browser on first start and can be stopped from Settings → "Stop antro".
 
-### 3.3 Folders
+### 3.4 Folders
 
 ```
 D:\antro\                 the repo (source)
@@ -139,7 +172,15 @@ media          id, item_id, position, path, filename, bytes, sha256, mime,
 post           id, item_id, account_id, state (see §5), schedule_mode (now|platform|app|manual),
                release_at, caption, title, settings_json (platform-specific target fields),
                platform_post_id, permalink, error, attempts, confirmed_at, published_at,
-               created_by, created_at, updated_at
+               created_by, created_at, updated_at,
+               submitted_by, submitted_at, auto_approve_at (veto window end), approved_by (person|rule),
+               veto_note, rationale (agent's reason for the post, shown to the person)
+agent          id, name, role, token_id, status (idle|working|paused), current_task, last_seen_at
+autonomy_rule  account_id, mode (ask|auto|off), veto_hours, daily_cap, updated_at
+guardrail      key, value   (all_agents_paused, min_veto_hours, quiet_hours, ...)
+brief          id, brand_id, kind, title, notes, due_at, state (open|claimed|drafted|done|dropped),
+               claimed_by, item_id, created_at
+activity       id, at, actor (person|agent:<name>|system|rule), verb, object_type, object_id, message
 post_event     id, post_id, at, from_state, to_state, actor (person|agent:<name>|system), message
 upload_session post_id, platform_session_url_or_id, bytes_sent, updated_at   (for resuming uploads)
 stat_snapshot  id, account_id, post_id (nullable), at, metric, value     (followers, views, likes, comments, shares, saves, reach, watch_time_min)
@@ -176,9 +217,14 @@ setting        key, value
         └──► PUBLISHED  └──► PUBLISHING ┘
 ```
 
+Agent submissions add three states before CONFIRMED: DRAFT → (agent submits) → AWAITING_APPROVAL or VETO_WINDOW → (person approves, or the window ends) → CONFIRMED; a veto sends it to VETOED, which the agent edits back into DRAFT. See §5.3.
+
 | State | Meaning |
 |---|---|
 | DRAFT | Editable by person or agent. Nothing has touched a platform. |
+| AWAITING_APPROVAL | An agent submitted it and the rule is *Ask me* (or the post can't auto-approve, see §5.3). Waits for the person. |
+| VETO_WINDOW | An agent submitted it under *Auto unless I veto*. Auto-approves at `auto_approve_at` unless the person vetoes. |
+| VETOED | The person vetoed it. Back with the agent as a draft, with the person's note. |
 | CONFIRMED | Person confirmed; waiting for an upload slot. |
 | UPLOADING | Media is being sent. Progress (bytes) is shown. Resumable on restart. |
 | SCHEDULED_PLATFORM | Uploaded; the platform holds the release time. PC may be off. |
@@ -194,13 +240,42 @@ Every transition writes a `post_event` row, shown as a timeline on the post page
 
 ### 5.2 Rules
 
-- **Only a person can move a post out of DRAFT.** The API enforces this by token type (§11.2), not just by the UI.
+- **Agents can submit; only the person or an autonomy rule can approve.** An agent can never approve, veto, or change rules. The API enforces this by token type (§11.2), not just by the UI.
 - Editing a post after Confirm is allowed while the platform allows it (e.g. YouTube title/description/publishAt can be changed while private-scheduled). The change is applied with the same Confirm step.
 - A content item's posts are independent: one failing does not block the others.
 - **Missed releases.** If antro was off when a QUEUED_APP post's time passed, on start it does **not** publish late on its own. It marks the post "Missed", shows a banner, and the person chooses Publish now / Reschedule / Cancel. (Open question Q3.)
 - Retries: network errors and 5xx retry automatically 3 times with backoff (1 min, 5 min, 15 min). Auth errors mark the account `needs_reauth` and fail the post with a "Reconnect" button. Validation and policy errors never auto-retry.
 
 ---
+
+### 5.3 Autonomy rules and veto windows
+
+Each account has one rule, set in **Agents → Rules** (a brand × platform grid; a brand-level shortcut sets all its accounts):
+
+| Rule | When an agent submits a post |
+|---|---|
+| **Ask me** | Post goes to AWAITING_APPROVAL. Nothing happens until the person approves. |
+| **Auto unless I veto** | Post goes to VETO_WINDOW with `auto_approve_at = release_at − veto_hours` (or `now + veto_hours` for "release when approved"). At that time antro approves it on the person's behalf (`approved_by = rule`) and it continues as if confirmed. |
+| **Agents off** | Submission is refused (`403 agents_off`). Agents can still draft for it; the person releases by hand. |
+
+Starting defaults (Q9): brand A *Ask me* on every account; brand B *Auto unless I veto* with a 12-hour window.
+
+Guardrails that apply on top of the rules:
+
+- **Too close to release:** if `auto_approve_at` would be less than `min_veto_hours` (default 1 h) from now, the post goes to AWAITING_APPROVAL instead. A veto window is never shorter than this.
+- **Problems block auto-approval:** any validation problem (caption too long, account needs reconnect, ...) sends the post to AWAITING_APPROVAL with the problems listed.
+- **Daily cap:** at most `daily_cap` agent posts per account per day (default 3) can auto-approve; the rest wait for approval.
+- **Pause all agents:** one switch in the top bar. While paused, agent tokens are read-only, nothing auto-approves, and VETO_WINDOW timers stop (they resume with the remaining time).
+- **Quiet hours** (optional): no auto-approval between set hours; posts due then wait for approval.
+- Changing a rule never touches posts already submitted; it applies to the next submission.
+
+What the person sees and can do:
+
+- Every VETO_WINDOW post shows a countdown ("auto-approves in 5 h 12 min") with **Approve now**, **Edit** and **Veto**.
+- **Veto** asks for an optional note ("too clickbaity", "wrong thumbnail"). The post becomes VETOED and the note is returned to the agent through `get_feedback`.
+- Editing a submitted post by hand is allowed; it keeps its state and timer.
+- Agents can **withdraw** or edit their own submissions while they are DRAFT, AWAITING_APPROVAL, VETO_WINDOW or VETOED. Once approved, only the person can change or cancel them.
+- Windows notifications: new post awaiting approval; post auto-approving within 1 hour (optional); daily 9:00 digest of what agents will release today.
 
 ## 6. Platform module interface
 
@@ -312,6 +387,29 @@ When the person selects accounts that can't take the format, they are shown grey
 - The scheduler holds a Windows "keep awake" request (`SetThreadExecutionState`) only while an upload or app-held publish is in progress or due within 10 minutes, so the PC does not sleep mid-upload. It does not wake a sleeping PC.
 - The Dashboard and Calendar mark every app-held post with "PC must be on" so the person knows which releases depend on the PC.
 
+### 8.1 Schedule any time, release on time
+
+The person can schedule a post whenever they like, days or weeks ahead. What happens at release time depends on the platform:
+
+| Platform | Who releases | PC needed at release? |
+|---|---|---|
+| YouTube (long and Shorts) | YouTube (`publishAt`) | No. Upload happens right after Confirm. |
+| Facebook Page video and photo posts | Facebook (`scheduled_publish_time`, 10 min to 6 months ahead) | No. |
+| Facebook Reels | Facebook if `video_state=SCHEDULED` works in M1 **(verify)**, otherwise antro | No if verified. |
+| Instagram (Reels, posts, carousels) | antro. The Instagram API has no scheduled publish time; schedulers like Buffer and Later hold the post on their own servers and publish it at release. | **Yes**, unless option C below is used. |
+| X, TikTok (manual) | The person, after a reminder | Reminder needs antro running. |
+
+So the only real gap is Instagram. The Instagram publish has two halves: the upload (create a container and send the bytes, which needs the file and so needs the PC), and the publish (one small `media_publish` call with the container ID). A container stays valid for 24 hours. Options:
+
+| Option | How it works | Cost | PC at release | Trade-offs |
+|---|---|---|---|---|
+| **A. PC on** (v1 default) | antro uploads ~30 min before release and publishes on time. | $0 | Must be on and awake | Simplest. If the PC is off, the release is missed (see §5.2 Missed releases). |
+| **B. Always-on mini host** | Run antro itself on a small always-on machine (Raspberry Pi, old laptop, mini PC) instead of the main PC. | Hardware you may already own | Main PC can be off | Media must be copied to that machine; still fully local; more setup. |
+| **C. Release relay** (recommended add-on) | antro uploads the container as early as allowed (up to 24 h before release) and hands the container ID, release time and a publish-only token to a tiny scheduled cloud function (for example a free Cloudflare Worker with a 1-minute cron). The relay makes the single `media_publish` call on time and reports back when antro next runs. | $0 (free tier) | Off at release; PC must be on at some point in the 24 h before | A Meta token lives in the cloud (stored as an encrypted secret, publish scope only). One more thing to set up. |
+| D. Paid scheduler | Hand Instagram to Buffer/Later/Upload-Post. | Monthly fee | Off | Against the $0 goal; dropped earlier. |
+
+**Recommendation:** ship **A** in v1, with every Instagram release marked "PC must be on" and the missed-release prompt. Add **C** as milestone M8, behind a setting ("Release relay: off / on"), once the Meta module is proven in M3. With C on, the calendar mark changes from "PC must be on at 20:00" to "PC must be on once between 20:00 yesterday and 19:30 today", and antro shows a warning on the dashboard if a relay-held post's upload window opens while it is not running.
+
 ---
 
 ## 9. Accounts and authentication
@@ -355,6 +453,15 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `PATCH /posts/{id}` | Edit a post's target fields | yes (DRAFT only) |
 | `POST /posts/{id}/validate` | Run platform validation, returns problems | yes |
 | `POST /content/{id}/confirm` | Confirm selected draft posts | **person only** |
+| `POST /posts/{id}/submit` | Submit a draft for release; the autonomy rule decides the next state | yes |
+| `POST /posts/{id}/withdraw` | Take back an agent's own submission | yes (own, before approval) |
+| `POST /posts/{id}/approve`, `/veto` | Approve, or veto with a note | **person only** |
+| `GET /feedback?agent` | Vetoes and notes addressed to an agent | yes |
+| `GET /briefs`, `POST /briefs/{id}/claim`, `PATCH /briefs/{id}` | Briefs for agents | yes (claim, update own) |
+| `POST /briefs` | Create a brief | person only |
+| `GET /activity?actor&from` | Activity log | yes |
+| `POST /activity` | Agent logs what it is doing ("cutting video for brief X") | yes |
+| `GET/PUT /rules`, `PUT /guardrails` | Autonomy rules and guardrails | read only for agents |
 | `POST /posts/{id}/cancel`, `/retry`, `/mark-posted` | Lifecycle actions | **person only** |
 | `GET /posts?state&account&from&to` | Posts list (calendar, queue) | yes |
 | `GET /posts/{id}/events` | Timeline | yes |
@@ -367,7 +474,7 @@ Errors: `{ "error": { "code": "quota_exceeded", "message": "...", "details": {..
 ### 11.2 Who can do what
 
 - **Dashboard (person):** session cookie, set when the dashboard is opened from the PC (same-origin, `SameSite=Strict`, CSRF token on writes). Full rights.
-- **Agent tokens:** created in Settings → Agents, named per agent, shown once, stored hashed. Sent as `Authorization: Bearer`. An agent token **can never** confirm, cancel, retry, mark posted, delete, connect accounts, or change settings. These endpoints return `403 person_required` for agent tokens regardless of request content.
+- **Agent tokens:** created in Agents, named per agent, shown once, stored hashed. Sent as `Authorization: Bearer`. An agent token can read everything, create and edit drafts, attach media, submit and withdraw its own posts, claim briefs and log activity. It **can never** confirm, approve, veto, cancel an approved post, retry, mark posted, delete, connect accounts, or change rules, guardrails or settings. These endpoints return `403 person_required` for agent tokens regardless of request content. Releases happen only through the person or an autonomy rule the person set.
 - Every write records the actor (`person` or `agent:<name>`), and agent-created drafts carry a badge in the UI.
 
 ---
@@ -383,12 +490,18 @@ Errors: `{ "error": { "code": "quota_exceeded", "message": "...", "details": {..
 | `get_account_stats` | Time series for one account |
 | `list_content` / `get_content` | Browse items and their posts |
 | `list_posts` | Upcoming, published, failed, by account or date |
-| `create_draft` | Content item + media path(s) + target accounts + per-platform fields, in one call |
+| `create_draft` | Content item + media path(s) + target accounts + per-platform fields + rationale, in one call |
 | `update_draft` | Edit a draft item or draft post |
 | `validate_draft` | Platform checks; returns problems to fix |
+| `submit_for_release` | Submit draft posts; returns per post what the rule did (awaiting approval / veto window ends at T / refused) |
+| `withdraw` | Take back an own submission before approval |
+| `get_rules` | The autonomy rule and guardrails for each account, so the agent can plan |
+| `get_feedback` | Vetoes and notes from the person |
+| `list_briefs` / `claim_brief` / `update_brief` | Work requested by the person |
+| `log_activity` | Report what the agent is doing, shown live on the dashboard |
 | `get_usage` | Quota left today |
 
-There is deliberately **no** confirm/publish tool. `create_draft` returns the dashboard link for the person to review and confirm.
+There is deliberately **no** approve/publish tool. The only paths to release are the person or an autonomy rule the person set.
 
 Media paths given by agents must be inside allowed folders (setting; default: the person's Videos folder and `D:\`), to stop an agent from attaching arbitrary files.
 
@@ -403,14 +516,20 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 - **Top bar:** antro logo, search (content titles, captions), notifications bell, **Create** button (Upload video / Create Short / Create carousel).
 - **Left sidebar:**
   - **Account switcher** at the top, like Studio's channel avatar: "All accounts" (default), then each brand (expandable) and each account with platform icon and status dot.
-  - Nav: Dashboard, Content, Calendar, Analytics, Manual queue (with a count badge), Accounts, Settings.
+  - Nav: Home, Approvals (count badge), Activity, Briefs, Content, Calendar, Analytics, Manual queue (count badge), Accounts, Agents, Settings.
+- **Top bar** also has the agents switch: "Agents running" / "Agents paused" (§5.3).
 - The selected scope (all / brand / one account) filters every page.
 
 ### 13.2 Pages
 
 | Page | Contents |
 |---|---|
-| **Dashboard** | Cards: follower totals and 28-day change per account, latest published posts with views so far, upcoming releases (next 7 days, with "PC must be on" marks), manual posts due, failures and accounts needing reconnect, quota left today. |
+| **Home** (landing) | Mission control: *Needs your approval* (inline Approve / Edit / Veto), *Releasing automatically unless you veto* (countdowns), live *Agent activity* feed, agent status cards (what each agent is working on), then missed releases, reconnects, upcoming releases and follower totals. |
+| **Approvals** | Full list: awaiting approval, in veto window, vetoed (with notes, waiting for agent), and the person's own drafts. Each shows the agent's rationale, plan of what will happen, and problems. Bulk approve. |
+| **Activity** | Filterable log of every action (agent, person, rule, system), linked to the item. |
+| **Briefs** | Requests to agents: create, see who claimed it, link to the resulting draft. |
+| **Agents** | Agent cards (role, status, token, last seen), **Rules** grid (brand × platform), guardrails (min veto, daily cap, quiet hours), pause switch. |
+| **Dashboard stats** (on Home) | Cards: follower totals and 28-day change per account, latest published posts with views so far, upcoming releases (next 7 days, with "PC must be on" marks), manual posts due, failures and accounts needing reconnect, quota left today. |
 | **Content** | Studio-style table. Tabs: Videos, Shorts, Carousels, Drafts. Columns: thumbnail + title + description snippet, platforms (icons with per-platform state colour), release date, views, comments, likes (summed across platforms, expandable per platform). Row hover actions: Edit, Open on platform, Duplicate, Delete. Filters: brand, platform, state, date. Bulk select for confirm. |
 | **Content detail** | Left: media preview, base title/description/tags. Right: one card per target account with its own caption/fields, validation problems, state, timeline, and stats once live. "Confirm" button at the bottom lists exactly what will happen ("Upload to YouTube A, scheduled 12 Dec 20:00; publish to Instagram A at 12 Dec 20:00 — PC must be on; prepare TikTok A kit"). |
 | **Create wizard** | Steps, like Studio's upload dialog: 1 Files (drag-drop, probe, format detection) → 2 Details (title, description, tags, thumbnail) → 3 Accounts (pick brand or individual accounts; incompatible ones greyed with reason) → 4 Per-platform (tabs per account; caption inherits from base with "customise" toggle; live character counters) → 5 Schedule (Now / one time for all / per-account times; shows platform-held vs app-held) → 6 Review & Confirm (or Save as draft). |
@@ -486,10 +605,15 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
-| M6 | HTTP API hardening, agent tokens, `antro mcp` | An agent creates a draft via MCP; Confirm is impossible from the agent. |
+| M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. |
 | M7 | Polish: setup guide, backups, startup shortcut, notifications settings, docs | Fresh-PC setup works by following the in-app guide. |
+| M8 | Optional Instagram release relay (§8.1 option C) | An Instagram Reel releases on time with the PC off. |
 
 ---
+
+**Decided 2026-12-04:** agents are the main driver; release autonomy is per account with veto windows (§5.3).
+
+**Build order (decided 2026-12-04):** M0 → M1 → M2 → **M6** → M3 → M4 → M5 → M7 → M8. The agent features (tokens, MCP, release rules, veto windows, briefs, activity, Home and Approvals pages) come right after YouTube upload and the content flow work, because agents are the main driver. M6 starts with YouTube as its only auto platform; Meta, manual platforms and full analytics plug into it afterwards.
 
 ## 20. Open questions for the person
 
@@ -502,6 +626,10 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 | Q5 | Should antro add `#Shorts` to YouTube Short descriptions? | No; YouTube detects Shorts by format. |
 | Q6 | Agent media folders: allow the Videos folder and `D:\`? | Yes, editable later. |
 | Q7 | Default upload concurrency (1 per platform, 2 total). OK on your connection? | Yes. |
+| Q8 | Instagram releases with the PC off: which option from §8.1? | A in v1, add C (free release relay) in M8. |
+| Q9 | Starting autonomy rules: brand A *Ask me*, brand B *Auto unless I veto* with 12 h window, min window 1 h, daily cap 3 per account? | **Decided 2026-12-04: yes, for now.** Expected to change after use; rules and guardrails are configurable (§3.2). |
+| Q10 | Since agents are the main driver, should M6 (agents, rules) move earlier, right after M2? | **Decided 2026-12-04: yes.** See build order in §19. |
+| Q11 | Agent roles to plan for: researcher (topics, scripts), editor (finished media), publisher (posts, captions, schedule)? antro treats them alike; roles are labels. | **Decided 2026-12-04: yes, for now.** Roles are data (§3.2). |
 
 ---
 
