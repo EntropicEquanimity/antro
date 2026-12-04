@@ -3,6 +3,7 @@
 package launcher
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,7 +22,7 @@ func quoteArgs(args []string) string { return quoteArgsForTest(args) }
 // key), in the background with no window. It runs as you, not as a service, so
 // it can use your DPAPI-protected secrets.
 func InstallStartup(serveArgs []string) error {
-	exe, err := os.Executable()
+	exe, err := Exe()
 	if err != nil {
 		return err
 	}
@@ -50,7 +51,7 @@ func UninstallStartup() error {
 // StartDetached starts another copy of antro with args, with no window,
 // independent of this process.
 func StartDetached(args ...string) error {
-	exe, err := os.Executable()
+	exe, err := Exe()
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func desktopDir() (string, error) {
 
 // CreateShortcut puts antro.lnk on the desktop; it runs "antro open".
 func CreateShortcut(serveArgs []string) (string, error) {
-	exe, err := os.Executable()
+	exe, err := Exe()
 	if err != nil {
 		return "", err
 	}
@@ -105,4 +106,11 @@ func RemoveShortcut() {
 	if desk, err := desktopDir(); err == nil {
 		os.Remove(filepath.Join(desk, Name+".lnk"))
 	}
+}
+
+// Command is exec.CommandContext with no console window.
+func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW, HideWindow: true}
+	return cmd
 }

@@ -139,6 +139,7 @@ Rules that keep it modular:
 | `antro open` | What the desktop shortcut runs: starts antro in the background if it isn't answering, waits for it, then opens the dashboard. |
 | `antro stop` | Asks the running antro to shut down gracefully (`POST /system/stop`) and waits until it has, up to 75 s. Uploads in progress save their place and resume on the next start. |
 | `antro restart` | `stop`, then starts antro again in the background. Use it after replacing `antro.exe` with a new build. |
+| `antro rollback` | Undoes the last self-update (§15.1): stops antro, puts `antro.old.exe` and the pre-update database back, starts it again. |
 | `antro backup <path>` | Copies the database (online backup API) and config. Media is not copied. |
 | `antro version` | Prints version. |
 
@@ -483,6 +484,7 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `POST /accounts/{id}/uploads`, `GET /uploads[/{id}]` | M1 test upload of a local file with progress (replaced by posts in M2) | person only |
 | `GET /events/stream` | Server-sent events for live progress | dashboard only |
 | `GET /health` | Liveness, version, and an `instance` id that changes on every start | yes |
+| `GET /update`, `PUT /update/settings`, `PUT`/`DELETE /update/token`, `POST /update/check`, `POST /update/install`, `POST /update/rollback` | Self-update status and controls (§15.1); install and rollback answer 202 then restart | status: yes; the rest person only |
 | `POST /media?name=` | Raw file body from a drag and drop; stored as `media/incoming/<time>-<name>`, answers `{path}` (browsers never reveal a dropped file's path) | person only (dashboard) |
 | `POST /system/stop`, `POST /system/restart` | Graceful stop, or stop and start again; answers 202 then shuts down | person only (dashboard and CLI) |
 
@@ -592,7 +594,7 @@ antro keeps itself up to date from releases of its private GitHub repo. Only peo
 | Piece | Interface | v1 implementation |
 |---|---|---|
 | Where builds come from | `Source`: `Latest(ctx) (Release, error)`, `Download(ctx, Release, io.Writer) error` | `GitHubReleases`: REST `GET /repos/{owner}/{repo}/releases/latest`, asset download through `/releases/assets/{id}` with `Accept: application/octet-stream`, authorised with the token below |
-| How a build is installed | `Installer`: `Install(ctx, path string) error` | `WindowsSwap`: rename the running `antro.exe` to `antro.exe.old` (Windows allows renaming a running exe), move the new file into place, start it detached with the same arguments, then shut down gracefully. The new copy retries the port for 30 s while the old one exits. |
+| How a build is installed | `Installer`: `Install(ctx, path string) error` | `Files`: rename the running `antro.exe` to `antro.old.exe` (Windows allows renaming a running exe), move `antro.new.exe` into place, then restart through the same path as the Restart button (graceful stop, then a detached start of the same exe path with the same arguments). The new copy retries the port for 30 s while the old one exits. The exe path is captured once at start, because the rename changes what the OS reports later. |
 | When to install | `Policy` | Auto when idle / Ask first / Off (setting) |
 
 **Build side:** a GitHub Actions workflow (`.github/workflows/release.yml`) runs on a `v*` tag: `go vet`, `go test`, cross-builds `antro.exe` (windows/amd64, version from the tag via `-ldflags`), and attaches `antro.exe` and `SHA256SUMS` to the release. Cutting a release = pushing a tag (antro's agents or the person can do it).
@@ -602,12 +604,14 @@ antro keeps itself up to date from releases of its private GitHub repo. Only peo
 **Checking:** one minute after start, then every 6 hours, plus a "Check now" button. Versions are semantic (`v0.2.0`); antro only moves forward, never to a pre-release unless the "include pre-releases" setting is on. A `dev` build (built locally) never updates itself.
 
 **Installing safely:**
-1. Download to `antro.exe.new` next to the running exe; verify its SHA-256 against `SHA256SUMS`.
-2. Smoke test: run `antro.exe.new version` and require the expected version string.
-3. Wait until idle: no upload in progress and no app-held release or manual reminder due in the next 15 minutes (Auto mode). In Ask-first mode, the dashboard shows "antro vX is ready · Install now" and waits.
-4. Copy `antro.db` to `backups\pre-vX.db` (the new build may run migrations).
+1. Download to `antro.new.exe` next to the running exe (via `.part`); verify its SHA-256 against `SHA256SUMS`. (Names end in `.exe` so Windows will run them.)
+2. Smoke test: run `antro.new.exe version` (no console window) and require the expected version string.
+3. Wait until idle: no upload in progress (from M2/M4 also: no app-held release or manual reminder due in the next 15 minutes), retrying every 5 minutes (Auto mode). In Ask-first mode, a header link "antro vX is ready · Install" leads to Settings → Updates and waits for **Install now**.
+4. Copy `antro.db` to `backups\pre-vX.db` with `VACUUM INTO` (consistent while running; the new build may run migrations).
 5. Swap and restart as above. The desktop shortcut and the sign-in Run key keep pointing at the same path, so nothing else changes.
-6. The new copy deletes `antro.exe.old` after it has run healthy for 10 minutes. Until then `antro rollback` (and a Settings button) puts the old exe and the pre-update database back.
+6. The new copy confirms the update (history and activity log), and deletes `antro.old.exe` after it has run healthy for 10 minutes. Until then `antro rollback` (and a Settings button) puts the old exe and the pre-update database back; the rolled-back exe becomes `antro.bad.exe` and is deleted on the next start. A rolled-back version is not installed again automatically, only with **Install now**.
+
+Update state (pending step, rollback step, skipped version, history) lives in `update-state.json` in the data folder rather than the database, because a rollback replaces the database. `[update] repo` in config.toml names the repo (default `EntropicEquanimity/antro`); `api_base` exists only for tests.
 
 **Visible:** Settings → Updates shows current version, last check, latest release notes, mode, and history; the activity log records "updated antro v0.1.0 → v0.2.0".
 

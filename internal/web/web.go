@@ -41,7 +41,7 @@ var Pages = []Page{
 	{"manual", "Manual queue", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z", "M4", "X and TikTok posts to make by hand."},
 	{"accounts", "Accounts", "M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z", "", "Connect brands and their platform accounts."},
 	{"agents", "Agents", "M20 9V7a2 2 0 0 0-2-2h-3V3h-2v2h-2V3H9v2H6a2 2 0 0 0-2 2v2H2v2h2v2H2v2h2v2a2 2 0 0 0 2 2h3v2h2v-2h2v2h2v-2h3a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9zm-4 6H8V9h8z", "M6", "Agent tokens, release rules and guardrails."},
-	{"settings", "Settings", "M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z", "M7", "Time zone, storage, notifications, backups."},
+	{"settings", "Settings", "M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z", "", "Updates now; time zone, storage, notifications and backups in M7."},
 }
 
 // StatusItem is one line on the Home page's system card.
@@ -53,7 +53,10 @@ type Options struct {
 	Location *time.Location
 	Clock    clock.Clock
 	Status   func(ctx context.Context) []StatusItem
-	Log      *slog.Logger
+	// Notice, if set, returns a short header link shown on every page
+	// (text "" = none), such as an update waiting to be installed.
+	Notice func(ctx context.Context) (text, href string)
+	Log    *slog.Logger
 	// Data supplies a page's content. A page with an entry here and a
 	// templates/page-<slug>.html template is rendered with that data; other
 	// pages show their "arrives in" placeholder.
@@ -118,13 +121,15 @@ func New(opt Options) (http.Handler, error) {
 }
 
 type view struct {
-	Version string
-	Pages   []Page
-	Page    Page
-	Now     string
-	Zone    string
-	Status  []StatusItem
-	Body    template.HTML // rendered page-<slug> template, if the page has one
+	Version    string
+	Pages      []Page
+	Page       Page
+	Now        string
+	Zone       string
+	Status     []StatusItem
+	Body       template.HTML // rendered page-<slug> template, if the page has one
+	Notice     string
+	NoticeHref string
 }
 
 func (h *handler) render(w http.ResponseWriter, r *http.Request, slug string) {
@@ -144,6 +149,9 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, slug string) {
 		Page:    *page,
 		Now:     h.opt.Clock.Now().In(h.opt.Location).Format("Mon 2 Jan, 15:04"),
 		Zone:    h.opt.Location.String(),
+	}
+	if h.opt.Notice != nil {
+		v.Notice, v.NoticeHref = h.opt.Notice(r.Context())
 	}
 	if slug == "home" && h.opt.Status != nil {
 		v.Status = h.opt.Status(r.Context())

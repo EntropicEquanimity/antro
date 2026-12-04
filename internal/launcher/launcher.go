@@ -8,12 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 )
 
 // Name is used for the Run key value and the shortcut file name.
 const Name = "antro"
+
+// exePath is antro.exe as started. It is resolved once, because an update
+// renames the running file and later lookups could return the new name.
+var exePath, exeErr = os.Executable()
+
+// Exe returns the path antro.exe was started from.
+func Exe() (string, error) { return exePath, exeErr }
 
 // URL is the dashboard address for port.
 func URL(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) + "/" }

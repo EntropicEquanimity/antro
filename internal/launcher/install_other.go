@@ -3,8 +3,8 @@
 package launcher
 
 import (
+	"context"
 	"errors"
-	"os"
 	"os/exec"
 )
 
@@ -27,9 +27,14 @@ func HideConsole() {}
 
 // StartDetached starts another copy of antro with args.
 func StartDetached(args ...string) error {
-	exe, err := os.Executable()
+	exe, err := Exe()
 	if err != nil {
 		return err
 	}
 	return exec.Command(exe, args...).Start()
+}
+
+// Command is exec.CommandContext; on Windows it opens no console window.
+func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, exe, args...)
 }

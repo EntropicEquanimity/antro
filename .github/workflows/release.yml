@@ -1,0 +1,40 @@
+# Pushing a v* tag (for example v0.2.0) builds antro.exe and publishes it as a
+# GitHub release. Running copies of antro pick it up (docs/SPEC.md §15.1).
+# A tag with a dash (v0.2.0-beta.1) becomes a pre-release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Build antro.exe
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir dist
+          go build -trimpath -ldflags "-s -w -X github.com/EntropicEquanimity/antro/internal/version.Version=${GITHUB_REF_NAME}" -o dist/antro.exe ./cmd/antro
+          cd dist && sha256sum antro.exe > SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/antro.exe dist/SHA256SUMS --verify-tag --generate-notes $pre
