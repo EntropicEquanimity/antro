@@ -86,6 +86,7 @@
     <p class="small muted">Uploads a video now. With a release time, YouTube keeps it private and makes it public at that time, even if this PC is off.</p>
     <input type="hidden" name="account">
     <label>Video file (full path on this PC)<input name="file" required placeholder="D:\Videos\devlog-12.mp4"></label>
+    <p class="small muted">Tip: in Explorer, hold Shift, right-click the file and choose <b>Copy as path</b>, then paste here.</p>
     <label>Title<input name="title" maxlength="100" required></label>
     <label>Description<textarea name="description" rows="3"></textarea></label>
     <label>Tags (comma separated)<input name="tags"></label>
@@ -93,7 +94,7 @@
       <label>Format<select name="format"><option value="long">Long video</option><option value="short">Short</option></select></label>
       <label>Visibility after release<select name="privacy"><option>public</option><option>unlisted</option><option>private</option></select></label>
     </div>
-    <label>Release time ({{.Zone}}; empty = now)<input type="datetime-local" name="release_at"></label>
+    <label>Release time ({{.Zone}}; empty = now; YouTube makes a scheduled video public)<input type="datetime-local" name="release_at"></label>
     <fieldset><legend>Made for kids? (YouTube requires an answer)</legend>
       <label class="inline"><input type="radio" name="made_for_kids" value="no" required> No</label>
       <label class="inline"><input type="radio" name="made_for_kids" value="yes"> Yes</label>
