@@ -46,7 +46,7 @@ type fakeGitHub struct {
 func (f *fakeGitHub) server(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	auth := func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Header.Get("Authorization") != "Bearer "+f.token {
+		if f.token != "" && r.Header.Get("Authorization") != "Bearer "+f.token {
 			w.WriteHeader(401)
 			return false
 		}
@@ -177,6 +177,7 @@ func TestAutoUpdateAndRollback(t *testing.T) {
 		t.Fatalf("no token: %v", err)
 	}
 	r.svc.SetToken(ctx, "tok")
+	r.svc.SetMode(ctx, Auto, false)
 	if err := r.svc.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +239,7 @@ func TestAutoUpdateAndRollback(t *testing.T) {
 	r3 := newRig(t, gh, "v0.1.0")
 	r3.svc.o.DataDir, r3.svc.o.Files = r.dataDir, r.files
 	r3.svc.SetToken(ctx, "tok")
+	r3.svc.SetMode(ctx, Auto, false)
 	if err := r3.svc.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -326,5 +328,22 @@ func TestOldBuildIsDroppedAfterHealthyRun(t *testing.T) {
 	}
 	if st, _ := LoadState(r.dataDir); st.Rollback != nil {
 		t.Fatal("rollback still offered")
+	}
+}
+
+func TestDefaultTellsAndPublicRepoNeedsNoToken(t *testing.T) {
+	gh := &fakeGitHub{} // public: no token required
+	gh.publish("v0.2.0", false, "build v0.2.0", "")
+	r := newRig(t, gh, "v0.1.0")
+	ctx := context.Background()
+	if r.svc.Mode(ctx) != Ask {
+		t.Fatalf("default mode %s", r.svc.Mode(ctx))
+	}
+	if err := r.svc.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st := r.svc.Status(ctx)
+	if !st.Available || st.Ready != "v0.2.0" || r.restarts != 0 {
+		t.Fatalf("should download and wait: %+v restarts %d", st, r.restarts)
 	}
 }
