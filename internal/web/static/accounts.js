@@ -102,6 +102,10 @@
     $('#upload-problems').textContent = '';
     dlg.showModal();
   }));
+  // YouTube can only schedule a video to go public.
+  form.release_at.addEventListener('change', () => {
+    if (form.release_at.value) form.privacy.value = 'public';
+  });
   form.addEventListener('submit', async e => {
     if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();

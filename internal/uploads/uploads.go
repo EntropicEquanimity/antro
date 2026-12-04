@@ -98,6 +98,9 @@ func (r *Runner) Start(ctx context.Context, accountID string, p platform.Post) (
 	if err != nil {
 		return Job{}, err
 	}
+	if ps := cleanPaths(&p); len(ps) > 0 {
+		return Job{}, &ErrInvalid{Problems: ps}
+	}
 	if ps := pub.Validate(ctx, p); platform.HasProblems(ps) {
 		return Job{}, &ErrInvalid{Problems: ps}
 	}
