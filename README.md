@@ -2,7 +2,7 @@
 
 Local command post for publishing to YouTube, Instagram and Facebook, with manual kits for X and TikTok. See [docs/SPEC.md](docs/SPEC.md).
 
-Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create wizard, Confirm, release worker), M6 (agents, MCP, release rules) and M3 (Instagram and Facebook) built. Next: M4 (manual X and TikTok kits).
+Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create wizard, Confirm, release worker), M6 (agents, MCP, release rules) M3 (Instagram and Facebook), M4 (X and TikTok kits), M5 (analytics) and M7 (polish) built. Next: M8 (optional Instagram relay).
 
 ## Prototype
 
@@ -29,6 +29,12 @@ The shortcut and the sign-in entry point at wherever `antro.exe` was when you ra
 ## Connect Instagram and Facebook
 
 Follow [docs/meta-setup.md](docs/meta-setup.md) (Pages, professional Instagram accounts, a Meta developer app, then paste the app ID and secret on **Accounts**). Instagram releases are held by antro, so the PC must be on from about 30 minutes before a scheduled Instagram post; Facebook schedules on its own servers.
+
+## Setup guide, notifications, backups
+
+Open **Setup guide** in the sidebar: it lists what is left to set up and turns each step green by itself. The bell in the top bar keeps every notice (failed releases, posts due on X or TikTok, accounts to reconnect) until you dismiss it; **Settings → Notifications** chooses which also pop up as Windows notifications and turns on a 9:00 summary. antro copies its database daily (newest 7 kept) to `%APPDATA%\antro\backups`; **Settings → Backups** lists them, and `antro restore` puts one back (antro stopped).
+
+Only the dashboard (opened by the shortcut, which signs the browser in), the `antro` command and agents with a token can use antro. If a browser says "Open antro from its shortcut", double-click the shortcut or run `antro open`.
 
 ## Build and run
 
