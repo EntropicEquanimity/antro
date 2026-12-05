@@ -47,6 +47,9 @@ type General struct {
 type Server struct {
 	Port        int  `toml:"port"`
 	OpenBrowser bool `toml:"open_browser"` // open the dashboard on first start
+	// TrustLocalPrograms turns off the session secret: any program on this PC
+	// without an agent token is treated as the person. Off by default.
+	TrustLocalPrograms bool `toml:"trust_local_programs"`
 }
 
 // Data holds where antro keeps its files.

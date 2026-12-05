@@ -105,6 +105,7 @@ func (c common) load() (config.Config, error) {
 			return cfg, err
 		}
 	}
+	launcher.SetDataDir(cfg.Data.Dir)
 	return cfg, nil
 }
 
@@ -140,7 +141,7 @@ func serve(args []string) error {
 		if !*background {
 			fmt.Println("antro is already running at", launcher.URL(cfg.Server.Port))
 			if !*noBrowser {
-				app.OpenBrowser(launcher.URL(cfg.Server.Port))
+				app.OpenBrowser(launcher.SignedInURL(cfg.Server.Port))
 			}
 		}
 		return nil
@@ -163,7 +164,7 @@ func serve(args []string) error {
 			fmt.Printf("antro %s is running at %s (Ctrl+C to stop)\n", version.Version, a.URL())
 		}
 		if first && cfg.Server.OpenBrowser && !*noBrowser {
-			app.OpenBrowser(a.URL())
+			app.OpenBrowser(a.SignedInURL())
 		}
 	})
 	if a.RestartRequested() {
