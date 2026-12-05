@@ -172,17 +172,17 @@ type posts struct{ db *sql.DB }
 
 const postCols = `id, item_id, account_id, state, schedule_mode, release_at, title, caption, settings_json,
 	platform_post_id, permalink, remote_state, error, attempts, next_attempt_at, confirmed_at, confirmed_by, published_at,
-	created_by, created_at, updated_at, submitted_by, submitted_at, auto_approve_at, veto_note, rationale`
+	created_by, created_at, updated_at, submitted_by, submitted_at, auto_approve_at, veto_note, rationale, reminded_at`
 
 func scanPost(s interface{ Scan(...any) error }) (store.Post, error) {
 	var p store.Post
-	var rel, next, conf, pub, sub, auto sql.NullString
+	var rel, next, conf, pub, sub, auto, rem sql.NullString
 	var settings, ca, ua string
 	err := s.Scan(&p.ID, &p.ItemID, &p.AccountID, &p.State, &p.ScheduleMode, &rel, &p.Title, &p.Caption, &settings,
 		&p.PlatformPostID, &p.Permalink, &p.RemoteState, &p.Error, &p.Attempts, &next, &conf, &p.ConfirmedBy, &pub,
-		&p.CreatedBy, &ca, &ua, &p.SubmittedBy, &sub, &auto, &p.VetoNote, &p.Rationale)
+		&p.CreatedBy, &ca, &ua, &p.SubmittedBy, &sub, &auto, &p.VetoNote, &p.Rationale, &rem)
 	p.ReleaseAt, p.NextAttemptAt, p.ConfirmedAt, p.PublishedAt = parseTSP(rel), parseTSP(next), parseTSP(conf), parseTSP(pub)
-	p.SubmittedAt, p.AutoApproveAt = parseTSP(sub), parseTSP(auto)
+	p.SubmittedAt, p.AutoApproveAt, p.RemindedAt = parseTSP(sub), parseTSP(auto), parseTSP(rem)
 	p.CreatedAt, p.UpdatedAt = parseTS(ca), parseTS(ua)
 	p.Settings = map[string]any{}
 	_ = json.Unmarshal([]byte(settings), &p.Settings)
@@ -251,11 +251,11 @@ func (r posts) Get(ctx context.Context, id string) (store.Post, error) {
 func (r posts) args(p store.Post) []any {
 	return []any{p.ItemID, p.AccountID, p.State, p.ScheduleMode, tsp(p.ReleaseAt), p.Title, p.Caption, settingsJSON(p.Settings),
 		p.PlatformPostID, p.Permalink, p.RemoteState, p.Error, p.Attempts, tsp(p.NextAttemptAt), tsp(p.ConfirmedAt), p.ConfirmedBy, tsp(p.PublishedAt),
-		p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), p.SubmittedBy, tsp(p.SubmittedAt), tsp(p.AutoApproveAt), p.VetoNote, p.Rationale}
+		p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), p.SubmittedBy, tsp(p.SubmittedAt), tsp(p.AutoApproveAt), p.VetoNote, p.Rationale, tsp(p.RemindedAt)}
 }
 
 func (r posts) Create(ctx context.Context, p store.Post) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO post(`+postCols+`) VALUES(?`+strings.Repeat(",?", 25)+`)`,
+	_, err := r.db.ExecContext(ctx, `INSERT INTO post(`+postCols+`) VALUES(?`+strings.Repeat(",?", 26)+`)`,
 		append([]any{p.ID}, r.args(p)...)...)
 	return err
 }
@@ -263,7 +263,7 @@ func (r posts) Create(ctx context.Context, p store.Post) error {
 func (r posts) Update(ctx context.Context, p store.Post) error {
 	res, err := r.db.ExecContext(ctx, `UPDATE post SET item_id=?, account_id=?, state=?, schedule_mode=?, release_at=?, title=?, caption=?, settings_json=?,
 		platform_post_id=?, permalink=?, remote_state=?, error=?, attempts=?, next_attempt_at=?, confirmed_at=?, confirmed_by=?, published_at=?,
-		created_by=?, created_at=?, updated_at=?, submitted_by=?, submitted_at=?, auto_approve_at=?, veto_note=?, rationale=? WHERE id=?`,
+		created_by=?, created_at=?, updated_at=?, submitted_by=?, submitted_at=?, auto_approve_at=?, veto_note=?, rationale=?, reminded_at=? WHERE id=?`,
 		append(r.args(p), p.ID)...)
 	return affected(res, err)
 }

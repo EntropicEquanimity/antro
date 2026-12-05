@@ -32,7 +32,9 @@ type Options struct {
 	Bus       events.Bus
 	Log       *slog.Logger
 	Location  *time.Location // the person's time zone, for plans and messages
-	Rules     RuleSource     // release rules for agent submissions; nil = every submission waits for the person
+	// Notify tells the person something needs them now (a Windows toast). May be nil.
+	Notify func(Notice)
+	Rules  RuleSource // release rules for agent submissions; nil = every submission waits for the person
 	// PerPlatform and Total cap simultaneous uploads (docs/SPEC.md §8).
 	PerPlatform, Total int
 	// Retries are the waits before automatic retries of a network or server
@@ -341,15 +343,18 @@ func (s *Service) problems(t Target) []platform.Problem {
 	if caps.Hold == platform.HoldApp {
 		slack = -appGrace
 	}
-	if t.Post.ReleaseAt != nil && !Uploaded(t.Post.State) && t.Post.State != QueuedApp && !t.Post.ReleaseAt.After(s.o.Clock.Now().Add(slack)) {
+	if t.Post.ReleaseAt != nil && !Uploaded(t.Post.State) && t.Post.State != QueuedApp && t.Post.State != AwaitingManual && t.Post.State != Logged && !t.Post.ReleaseAt.After(s.o.Clock.Now().Add(slack)) {
 		bad("release_at", "The release time has passed. Pick a new time, or clear it to release on Confirm.")
+	}
+	if t.Publish.MediaPath == "" && len(t.Publish.Slides) == 0 {
+		return ps
+	}
+	if mh, ok := t.Platform.(platform.ManualHelper); ok {
+		return append(ps, mh.ValidateManual(t.Publish)...)
 	}
 	pub, ok := t.Platform.(platform.Publisher)
 	if !ok {
-		bad("account", caps.Name+" posts are made by hand; that arrives in M4.")
-		return ps
-	}
-	if t.Publish.MediaPath == "" && len(t.Publish.Slides) == 0 {
+		bad("account", caps.Name+" can't be posted to by antro or by hand yet.")
 		return ps
 	}
 	return append(ps, pub.Validate(context.Background(), t.Publish)...)
@@ -417,6 +422,12 @@ func (s *Service) Confirm(ctx context.Context, itemID string, postIDs []string, 
 func (s *Service) Plan(t Target) string {
 	caps := t.Platform.Capabilities()
 	name := caps.Name + " · " + t.Account.DisplayName
+	if caps.Hold == platform.HoldManual {
+		if t.Post.ReleaseAt == nil {
+			return "Prepare the " + caps.Name + " kit for " + t.Account.DisplayName + " now and remind you to post it by hand."
+		}
+		return "Prepare the " + caps.Name + " kit for " + t.Account.DisplayName + " and remind you to post it by hand at " + s.When(*t.Post.ReleaseAt) + ". antro must be running then to remind you."
+	}
 	if t.Post.ReleaseAt == nil {
 		return "Upload to " + name + " now and release it right away (" + str(t.Publish.Fields["privacy"], "public") + ")."
 	}

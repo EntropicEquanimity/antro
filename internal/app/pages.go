@@ -55,6 +55,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 				has[v.Platform] = true
 				pl, _ := a.Platforms.Get(v.Platform)
 				_, canPub := pl.(platform.Publisher)
+				manual := pl != nil && pl.Mode() == platform.Manual
 				f, fok := v.Stats[platform.MetricFollowers]
 				bc.Accounts = append(bc.Accounts, web.AccountCard{
 					ID: v.ID, BrandID: v.BrandID, Platform: v.Platform, PlatformName: v.PlatformName,
@@ -62,13 +63,16 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 					Status: v.Status, StatusLabel: statusLabels[v.Status],
 					FollowerLabel: followerLabel(v.Platform), PostsLabel: postsLabel(v.Platform),
 					Followers: f, Views: v.Stats[platform.MetricViews], Posts: v.Stats[platform.MetricPosts], HasStats: fok,
-					LastSync: v.LastSyncAt, CanUpload: canPub && v.Status == store.StatusConnected,
+					LastSync: v.LastSyncAt, CanUpload: (canPub || manual) && v.Status == store.StatusConnected, Manual: manual,
 				})
 			}
 			// One account per platform per brand: offer Connect only for platforms the brand lacks.
 			for _, pl := range a.Platforms.All() {
 				if _, ok := pl.(platform.OAuthConnector); ok && !has[pl.ID()] {
 					bc.Connect = append(bc.Connect, web.ConnectLink{Platform: pl.ID(), Label: connectLabel(pl), Ready: ready[pl.ID()]})
+				}
+				if pl.Mode() == platform.Manual && !has[pl.ID()] {
+					bc.Manual = append(bc.Manual, web.ConnectLink{Platform: pl.ID(), Label: pl.Capabilities().Name, Ready: true})
 				}
 			}
 			p.Brands = append(p.Brands, bc)

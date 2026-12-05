@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/EntropicEquanimity/antro/internal/analytics"
 	"net/http"
 	"strconv"
 	"strings"
@@ -173,7 +174,7 @@ func (d Deps) feedback(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]any{"feedback": list})
 }
 
-// overview is the cross-account summary. Time series and top posts arrive with analytics (M5).
+// overview is the cross-account summary, with the last 28 days' totals and top posts.
 func (d Deps) overview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := map[string]any{"now": d.Clock.Now(), "paused": d.Posts.Paused(ctx)}
@@ -192,6 +193,16 @@ func (d Deps) overview(w http.ResponseWriter, r *http.Request) {
 	out["awaiting_approval"] = count(posts.AwaitingApproval)
 	out["in_veto_window"] = count(posts.VetoWindow)
 	out["failed"] = count(posts.Failed)
+	out["manual_waiting"] = count(posts.AwaitingManual)
+	if l, err := d.Store.Posts().List(ctx, store.PostFilter{States: []string{posts.AwaitingManual}, Limit: 5000}); err == nil {
+		n, now := 0, d.Clock.Now()
+		for _, p := range l {
+			if posts.ManualDue(p, now) {
+				n++
+			}
+		}
+		out["manual_due"] = n
+	}
 	from := d.Clock.Now()
 	if l, err := d.Store.Posts().List(ctx, store.PostFilter{States: []string{posts.Confirmed, posts.Uploading, posts.ScheduledPlatform, posts.QueuedApp}, From: &from, Limit: 10}); err == nil {
 		up := make([]PostView, 0, len(l))
@@ -200,6 +211,12 @@ func (d Deps) overview(w http.ResponseWriter, r *http.Request) {
 			up = append(up, postView(ctx, d.Platforms, d.Posts, a, p, false))
 		}
 		out["upcoming"] = up
+	}
+	if d.Analytics != nil {
+		if rep, err := d.Analytics.Report(ctx, analytics.Scope{}, 28); err == nil {
+			out["analytics"] = map[string]any{"days": rep.Days, "followers": rep.Followers, "followers_change": rep.FollowersChange,
+				"views": rep.Views, "posts_in_period": rep.Posts, "top_posts": rep.TopPosts}
+		}
 	}
 	WriteJSON(w, 200, out)
 }

@@ -183,3 +183,22 @@ td.indent { padding-left: 2rem; }
 #token-value, #token-config { background: rgba(0,0,0,.35); padding: .6rem .8rem; border-radius: 6px; overflow-x: auto; user-select: all; white-space: pre-wrap; word-break: break-all; }
 .dot.err { background: #e5534b; }
 .nav .ms[hidden] { display: none; }
+
+/* Manual queue (M4) */
+.chip.st-awaiting_manual{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+h2.section{font-size:15px;margin:18px 0 8px;color:var(--muted)}
+.manual textarea{margin:4px 0 8px}
+.manual .files{margin:4px 0 8px 18px;padding:0}
+.manual .checklist{list-style:none;margin:8px 0;padding:0}
+.manual .checklist li{margin:4px 0}
+.manual .post-log{margin-top:10px}
+.manual input[type=checkbox]{width:auto;margin-right:4px}
+.manual input[type=number]{width:90px}
+.manual-done{margin:6px 0}
+.add-manual{margin-top:8px}
+.an-filters{margin:0;gap:12px} .an-filters select{width:auto}
+.an-cards{margin-bottom:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))} .stat .big{font-size:28px;font-weight:600;margin:4px 0}
+.an-charts{margin-bottom:8px;grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.chart{width:100%;height:auto} .chart .grid-line{stroke:var(--line);stroke-width:1} .chart .axis{fill:var(--muted);font-size:10px}
+.chart .line-pt{stroke:var(--accent);stroke-width:2} .chart .dot-pt,.chart .bar-pt{fill:var(--accent)}
+.an-manual{display:flex;gap:6px;min-width:220px} .an-manual input{width:130px}

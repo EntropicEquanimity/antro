@@ -131,3 +131,7 @@ func TestBrandEndpoints(t *testing.T) {
 		t.Fatalf("missing: %d", w.Code)
 	}
 }
+
+func (f *fakeAccounts) AddManual(_ context.Context, platformID, brandID, handle, _ string) (store.Account, error) {
+	return store.Account{ID: "m1", Platform: platformID, BrandID: brandID, Handle: handle, Status: store.StatusConnected, Mode: "manual"}, nil
+}

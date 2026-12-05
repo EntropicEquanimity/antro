@@ -65,6 +65,14 @@
     } catch (err) { alertBox(err.message); b.disabled = false; }
   }));
 
+  // X and TikTok: no sign-in, antro only needs the handle.
+  $$('.add-manual').forEach(f => f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const m = $('.form-msg', f);
+    try { await api('POST', '/accounts/manual', { platform: f.dataset.platform, brand_id: f.dataset.brand, handle: f.handle.value }); location.reload(); }
+    catch (err) { m.textContent = err.message; m.className = 'form-msg small err'; }
+  }));
+
   $$('[data-sync]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true; b.textContent = 'Syncing…';
     try { await api('POST', '/accounts/' + b.dataset.sync + '/sync'); location.reload(); }

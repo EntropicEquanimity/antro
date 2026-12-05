@@ -21,6 +21,7 @@ import (
 
 	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/agents"
+	"github.com/EntropicEquanimity/antro/internal/analytics"
 	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
@@ -34,6 +35,8 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/platform/facebook"
 	"github.com/EntropicEquanimity/antro/internal/platform/instagram"
 	"github.com/EntropicEquanimity/antro/internal/platform/meta"
+	"github.com/EntropicEquanimity/antro/internal/platform/tiktok"
+	"github.com/EntropicEquanimity/antro/internal/platform/x"
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
@@ -57,6 +60,7 @@ type App struct {
 	Platforms *platform.Registry
 	Quota     *quota.Meter
 	Accounts  *accounts.Service
+	Analytics *analytics.Service
 	Posts     *posts.Service
 	Agents    *agents.Service
 	Content   *content.Service
@@ -120,7 +124,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	a.Quota = quota.NewMeter(a.Store.Usage(), a.Clock)
 	a.Accounts = accounts.New(accounts.Options{Store: a.Store, Vault: a.Vault, Platforms: a.Platforms, Clock: a.Clock, Bus: a.Bus, Log: a.Log, BaseURL: a.URL()})
 
-	// Platform modules register here (M3: instagram, facebook; M4: x, tiktok).
+	// Platform modules register here (YouTube, then Meta; X and TikTok below).
 	yt := youtube.New(youtube.Options{
 		AppConfig: func(ctx context.Context) ([]byte, error) { return a.Accounts.AppSecret(ctx, youtube.AppSecretName) },
 		Quota:     a.Quota,
@@ -156,8 +160,17 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Log.Info("imported Meta app credentials from meta-app.json")
 	}
 
+	// Manual platforms: antro prepares kits and reminds, the person posts.
+	for _, p := range []platform.Platform{x.New(), tiktok.New()} {
+		if err := a.Platforms.Register(p); err != nil {
+			a.Close()
+			return nil, err
+		}
+	}
+
+	a.Analytics = analytics.New(analytics.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Log: a.Log})
 	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
-	a.Posts = posts.New(posts.Options{Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
+	a.Posts = posts.New(posts.Options{Notify: a.Notify, Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
 	ruleSvc.OnResume = func(ctx context.Context, d time.Duration) error { return a.Posts.ShiftVetoWindows(ctx, d) }
 	a.Agents = &agents.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
 	a.Content = content.New(content.Options{AgentRoots: cfg.Agents.MediaRoots, Store: a.Store, Posts: a.Posts, MediaDir: cfg.Data.MediaDir, Clock: a.Clock, Bus: a.Bus, Log: a.Log,
@@ -190,13 +203,13 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		Notice: a.notice,
 		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
 			"content": a.contentPage, "content-detail": a.contentDetailPage,
-			"approvals": noData, "activity": noData, "briefs": noData, "agents": noData}})
+			"approvals": noData, "manual": noData, "analytics": noData, "activity": noData, "briefs": noData, "agents": noData}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
 	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
-		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
+		Platforms: a.Platforms, Accounts: a.Accounts, Analytics: a.Analytics, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
@@ -272,6 +285,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
 	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
+	go a.Analytics.RunSync(a.work, 6*time.Hour)
 	go a.Posts.Run(a.work)
 	a.Updates.Started(a.work)
 	go a.Updates.Run(a.work)

@@ -60,6 +60,8 @@
     </header>
     {{if .Permalink}}<p class="small"><a href="{{.Permalink}}" target="_blank" rel="noopener">{{.Permalink}}</a>{{if .RemoteState}} <span class="muted">· {{.RemoteState}}</span>{{end}}</p>{{end}}
     {{if eq .State "scheduled_platform"}}<p class="small ok-text">Goes public {{local .ReleaseAt}}. {{.PlatformName}} holds the release, so this PC can be off.</p>{{end}}
+    {{if eq .State "awaiting_manual"}}<p class="small ok-text">The kit is ready{{if .ReleaseAt}} for {{local .ReleaseAt}}{{end}}. <a href="/manual">Open the Manual queue</a> to copy the text, find the files and mark it posted.</p>{{end}}
+    {{if eq .State "logged"}}<p class="small ok-text">You posted this by hand{{if .PublishedAt}} on {{local .PublishedAt}}{{end}}. <a href="/manual">Manual queue</a></p>{{end}}
     {{if eq .State "uploading"}}<div class="upload-progress"><div class="bar"><i data-pct="{{.ProgressPct}}"></i></div><span class="small muted" data-progress>{{if .Progress}}{{mb .Progress.Sent}} of {{mb .Progress.Total}}{{else}}Starting…{{end}}</span></div>{{end}}
     {{if eq .State "confirmed"}}<p class="small muted">{{if .NextAttemptAt}}Trying again {{local .NextAttemptAt}}.{{else}}Waiting for an upload slot.{{end}}{{if .Error}} Last error: {{.Error}}{{end}}</p>{{end}}
     {{if eq .State "failed"}}<p class="small err">{{.Error}}</p>{{end}}
