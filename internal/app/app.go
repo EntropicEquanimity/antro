@@ -23,6 +23,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/agents"
 	"github.com/EntropicEquanimity/antro/internal/analytics"
+	"github.com/EntropicEquanimity/antro/internal/backup"
 	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
@@ -32,6 +33,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/id"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
+	"github.com/EntropicEquanimity/antro/internal/notify"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/platform/facebook"
 	"github.com/EntropicEquanimity/antro/internal/platform/instagram"
@@ -43,6 +45,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/rules"
 	"github.com/EntropicEquanimity/antro/internal/session"
+	"github.com/EntropicEquanimity/antro/internal/store"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
 	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
@@ -67,6 +70,8 @@ type App struct {
 	Agents    *agents.Service
 	Content   *content.Service
 	Updates   *update.Service
+	Notices   *notify.Service
+	Backups   *backup.Service
 	Handler   http.Handler
 	Session   *session.Manager // nil when server.trust_local_programs is on
 	logFile   io.Closer
@@ -171,6 +176,22 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		}
 	}
 
+	a.Notices = &notify.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location(), Toast: a.Toast,
+		Describe: func(ctx context.Context, p store.Post) (string, string) {
+			t, err := a.Posts.Target(ctx, p)
+			if err != nil {
+				return "", ""
+			}
+			who := t.Platform.Capabilities().Name
+			if b, err := a.Store.Brands().Get(ctx, t.Account.BrandID); err == nil {
+				who += " — " + b.Name
+			}
+			return who, t.Publish.Title
+		}}
+	a.Backups = &backup.Service{Dir: filepath.Join(cfg.Data.Dir, "backups"), Clock: a.Clock, Copy: a.Store.BackupTo, Log: a.Log,
+		OnFail: func(err error) {
+			a.Notices.Send(a.work, "backup_failed", "The daily backup failed", err.Error(), "/settings#backups")
+		}}
 	a.Analytics = analytics.New(analytics.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Log: a.Log})
 	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
 	a.Posts = posts.New(posts.Options{Notify: a.Notify, Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
@@ -217,7 +238,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 			return nil, fmt.Errorf("session secret: %w", err)
 		}
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Session: a.Session, Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	a.Handler = httpapi.New(httpapi.Deps{Session: a.Session, Notices: a.Notices, Backups: a.Backups, Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Analytics: a.Analytics, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
@@ -305,6 +326,11 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
 	go a.Analytics.RunSync(a.work, 6*time.Hour)
 	go a.Posts.Run(a.work)
+	stopWatch := a.Notices.Watch()
+	defer stopWatch()
+	go a.Notices.Run(a.work)
+	go a.Backups.Run(a.work)
+	_ = a.Store.Notices().Prune(a.work, a.Clock.Now().AddDate(0, -3, 0))
 	a.Updates.Started(a.work)
 	go a.Updates.Run(a.work)
 	if ready != nil {
