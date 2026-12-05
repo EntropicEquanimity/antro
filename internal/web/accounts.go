@@ -1,6 +1,9 @@
 package web
 
-import "time"
+import (
+	"html/template"
+	"time"
+)
 
 // AccountsPage is the view model of the Accounts page. The composition root
 // fills it from the services; the template only formats it.
@@ -16,7 +19,9 @@ type AccountsPage struct {
 type AppCard struct {
 	Name, Label string
 	Configured  bool
-	FileHint    string // where a downloaded client file is picked up automatically
+	FileHint    string          // where a downloaded client file is picked up automatically
+	Steps       []template.HTML // one-time setup steps (trusted, written in this program)
+	Placeholder string          // example of what to paste
 }
 
 // BrandCard groups a brand's accounts.
@@ -34,14 +39,15 @@ type ConnectLink struct {
 
 // AccountCard is one connected account.
 type AccountCard struct {
-	ID, BrandID, Platform   string
-	PlatformName            string
-	Name, Handle, Avatar    string
-	Status, StatusLabel     string
-	Followers, Views, Posts float64
-	HasStats                bool
-	LastSync                *time.Time
-	CanUpload               bool
+	ID, BrandID, Platform     string
+	PlatformName              string
+	Name, Handle, Avatar      string
+	Status, StatusLabel       string
+	Followers, Views, Posts   float64
+	FollowerLabel, PostsLabel string
+	HasStats                  bool
+	LastSync                  *time.Time
+	CanUpload                 bool
 }
 
 // QuotaCard is one quota bucket.

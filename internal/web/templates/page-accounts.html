@@ -8,14 +8,11 @@
   <p class="muted">The OAuth client is saved (encrypted). You can connect channels below. <button class="link" data-toggle="replace-{{.Name}}">Replace it</button></p>
   {{else}}
   <ol class="howto">
-    <li>In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, create a project with audience <b>External</b> and add your Google account under <b>Audience → Test users</b>. Then create an OAuth client of type <b>Desktop app</b>. (Personal mode only works if your channel is on your own Google account, not a Brand Account.)</li>
-    <li>In that project enable <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b> (APIs &amp; Services → Library).</li>
-    <li>While the app is in <b>Testing</b>, Google ends the sign-in after 7 days and antro marks the channel "Needs reconnect". <b>Publish app</b> (Audience page) removes that limit.</li>
-    <li>Download the client's JSON. Either save it as <code>{{.FileHint}}</code> and restart antro, or paste it here.</li>
+    {{range .Steps}}<li>{{.}}</li>{{end}}
   </ol>
   {{end}}
   <form class="app-form{{if .Configured}} hidden{{end}}" id="replace-{{.Name}}" data-app="{{.Name}}">
-    <textarea name="json" rows="4" placeholder='{"installed":{"client_id":"…apps.googleusercontent.com", …}}' required></textarea>
+    <textarea name="json" rows="4" placeholder='{{.Placeholder}}' required></textarea>
     <div class="row"><button class="btn primary" type="submit">Save</button><span class="form-msg"></span></div>
   </form>
 </section>
@@ -38,7 +35,7 @@
     <div class="acct-main">
       <div><b>{{.Name}}</b> <span class="muted">{{.Handle}}</span></div>
       <div class="small muted">{{.PlatformName}} · <span class="st st-{{.Status}}">{{.StatusLabel}}</span>{{if .LastSync}} · synced {{local .LastSync}}{{end}}</div>
-      {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> subscribers</span><span><b>{{num .Views}}</b> views</span><span><b>{{num .Posts}}</b> videos</span></div>{{end}}
+      {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> {{.FollowerLabel}}</span>{{if .Views}}<span><b>{{num .Views}}</b> views</span>{{end}}<span><b>{{num .Posts}}</b> {{.PostsLabel}}</span></div>{{end}}
     </div>
     <div class="acct-actions">
       {{if or (eq .Status "needs_reauth") (eq .Status "not_connected")}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
@@ -72,7 +69,7 @@
     <div class="bar"><i data-pct="{{pct .Used .Limit}}"></i></div>
   </div>
   {{end}}
-  {{with index .Quota 0}}<p class="small muted">Resets {{local .ResetsAt}} ({{$.Zone}}), which is midnight Pacific.</p>{{end}}
+  {{with index .Quota 0}}<p class="small muted">Resets {{local .ResetsAt}} ({{$.Zone}}), YouTube resets at midnight Pacific, Facebook counts per UTC day.</p>{{end}}
 </section>
 </div>
 

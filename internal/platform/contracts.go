@@ -53,12 +53,41 @@ type OAuthConnector interface {
 	Discover(ctx context.Context, client *http.Client) ([]AccountInfo, error)
 }
 
+// Grant is one account a sign-in gives access to, with the credentials antro
+// keeps for it. Platforms whose sign-in hands out separate tokens per account
+// (Meta: one Page token per Page) return these instead of sharing the
+// sign-in's own token.
+type Grant struct {
+	Platform string // registry id of the account's platform, e.g. "instagram"
+	Account  AccountInfo
+	Token    *oauth2.Token // never refreshed; losing it means ErrReauth
+}
+
+// GrantConnector is implemented by OAuth connectors whose sign-in does not
+// produce a refresh token. antro still runs the browser flow, then asks the
+// platform to turn the sign-in's token into per-account grants. One sign-in may
+// grant accounts of several platforms (Instagram and Facebook).
+type GrantConnector interface {
+	OAuthConnector
+	Grants(ctx context.Context, client *http.Client, signIn *oauth2.Token) ([]Grant, error)
+}
+
 // Session is an authorised connection to one account. Client adds the
 // account's credentials to every request and refreshes them as needed.
 type Session struct {
 	AccountID         string
 	PlatformAccountID string
 	Client            *http.Client
+}
+
+// MediaFile is one file of a post, with what antro knows about it.
+type MediaFile struct {
+	Path       string
+	Video      bool
+	Width      int
+	Height     int
+	DurationMS int64
+	Bytes      int64
 }
 
 // Post is what a platform needs to publish one post. It is a plain value; the
@@ -70,8 +99,10 @@ type Post struct {
 	Description string
 	Tags        []string
 	MediaPath   string
-	Thumbnail   string     // optional image path
-	ReleaseAt   *time.Time // nil = publish right away (or keep at chosen privacy)
+	Main        MediaFile   // the main file (video or single image), when there is one
+	Slides      []MediaFile // carousel slides, in order
+	Thumbnail   string      // optional image path
+	ReleaseAt   *time.Time  // nil = publish right away (or keep at chosen privacy)
 	Fields      map[string]any
 	RemoteID    string // set once uploaded (for update/cancel)
 }
@@ -100,6 +131,10 @@ type Result struct {
 	State     string     // platform's own state, e.g. "private (scheduled)"
 	ReleaseAt *time.Time // when the platform will make it public, if it holds the release
 	Warnings  []string   // things that went wrong without failing the post (e.g. thumbnail)
+	// Prepared means the media is on the platform but not public yet, and
+	// RemoteID is the handle Publish needs. Only app-held platforms set it
+	// (see AppPublisher); antro releases the post at its release time.
+	Prepared bool
 }
 
 // Publisher is implemented by platforms antro can publish to itself.
@@ -108,6 +143,18 @@ type Publisher interface {
 	Upload(ctx context.Context, s Session, p Post, progress Progress) (Result, error)
 	UpdateScheduled(ctx context.Context, s Session, p Post) error
 	CancelScheduled(ctx context.Context, s Session, p Post) error
+}
+
+// AppPublisher is implemented by platforms that cannot hold a release time
+// themselves (Instagram). For a post with a release time, Upload only
+// prepares it (uploads the media, returns Result.Prepared with a handle in
+// RemoteID); antro calls Publish when the time comes. For a post without a
+// release time, Upload does everything.
+type AppPublisher interface {
+	Publisher
+	// PrepareLead is how long before the release time antro prepares the post.
+	PrepareLead() time.Duration
+	Publish(ctx context.Context, s Session, p Post) (Result, error)
 }
 
 // Metric names shared across platforms.

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/EntropicEquanimity/antro/internal/platform/meta"
+	"html/template"
 	"net/http"
 	"time"
 
@@ -25,7 +27,12 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 		ready := map[string]bool{} // platform id -> app configured
 		for _, def := range apps {
 			ok := a.Accounts.HasAppSecret(ctx, def.Name)
-			p.Apps = append(p.Apps, web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: GoogleClientFile(a.Cfg)})
+			g := appGuides[def.Name]
+			hint := GoogleClientFile(a.Cfg)
+			if def.Name == meta.AppSecretName {
+				hint = MetaAppFile(a.Cfg)
+			}
+			p.Apps = append(p.Apps, web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: hint, Steps: g.steps(hint), Placeholder: g.placeholder})
 			for _, pl := range def.Platforms {
 				ready[pl] = ok
 			}
@@ -53,6 +60,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 					ID: v.ID, BrandID: v.BrandID, Platform: v.Platform, PlatformName: v.PlatformName,
 					Name: v.DisplayName, Handle: v.Handle, Avatar: v.AvatarURL,
 					Status: v.Status, StatusLabel: statusLabels[v.Status],
+					FollowerLabel: followerLabel(v.Platform), PostsLabel: postsLabel(v.Platform),
 					Followers: f, Views: v.Stats[platform.MetricViews], Posts: v.Stats[platform.MetricPosts], HasStats: fok,
 					LastSync: v.LastSyncAt, CanUpload: canPub && v.Status == store.StatusConnected,
 				})
@@ -60,7 +68,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 			// One account per platform per brand: offer Connect only for platforms the brand lacks.
 			for _, pl := range a.Platforms.All() {
 				if _, ok := pl.(platform.OAuthConnector); ok && !has[pl.ID()] {
-					bc.Connect = append(bc.Connect, web.ConnectLink{Platform: pl.ID(), Label: pl.Capabilities().Name + " channel", Ready: ready[pl.ID()]})
+					bc.Connect = append(bc.Connect, web.ConnectLink{Platform: pl.ID(), Label: connectLabel(pl), Ready: ready[pl.ID()]})
 				}
 			}
 			p.Brands = append(p.Brands, bc)
@@ -69,7 +77,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		labels := map[string]string{"youtube/videos.insert": "YouTube uploads", "youtube/default": "YouTube API units", "youtube/search.list": "YouTube searches"}
+		labels := map[string]string{"youtube/videos.insert": "YouTube uploads", "youtube/default": "YouTube API units", "youtube/search.list": "YouTube searches", "facebook/reels": "Facebook Reels"}
 		for _, u := range usage {
 			if u.Bucket == "search.list" {
 				continue // antro doesn't search
@@ -85,4 +93,58 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 		}
 		return p, nil
 	}
+}
+
+func followerLabel(platform string) string {
+	if platform == "youtube" {
+		return "subscribers"
+	}
+	return "followers"
+}
+
+func postsLabel(platform string) string {
+	if platform == "youtube" {
+		return "videos"
+	}
+	return "posts"
+}
+
+type appGuide struct {
+	steps       func(fileHint string) []template.HTML
+	placeholder string
+}
+
+// appGuides are the one-time setup steps shown on the Accounts page, per
+// platform app. docs/meta-setup.md has the long version for Meta.
+var appGuides = map[string]appGuide{
+	"google-oauth-client": {
+		placeholder: `{"installed":{"client_id":"…apps.googleusercontent.com", …}}`,
+		steps: func(f string) []template.HTML {
+			return []template.HTML{
+				`In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, create a project with audience <b>External</b> and add your Google account under <b>Audience → Test users</b>. Then create an OAuth client of type <b>Desktop app</b>. (Personal mode only works if your channel is on your own Google account, not a Brand Account.)`,
+				`In that project enable <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b> (APIs &amp; Services → Library).`,
+				`While the app is in <b>Testing</b>, Google ends the sign-in after 7 days and antro marks the channel "Needs reconnect". <b>Publish app</b> (Audience page) removes that limit.`,
+				template.HTML(`Download the client's JSON. Either save it as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro, or paste it here.`),
+			}
+		},
+	},
+	"meta-app": {
+		placeholder: `{"app_id": "1234567890", "app_secret": "…"}`,
+		steps: func(f string) []template.HTML {
+			return []template.HTML{
+				`Each brand needs a <b>Facebook Page</b>, and each Instagram account must be a <b>Creator or Business</b> account <b>linked to that Page</b> (Instagram → Edit profile → Page).`,
+				`At <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">developers.facebook.com</a> create an app (type <b>Business</b>). Add the use cases <b>Manage messaging and content on Instagram</b> (choose <i>API setup with Facebook Login</i>) and <b>Manage everything on your Page</b>, and add all their permissions.`,
+				`Under <b>Facebook Login → Settings</b> add <code>http://127.0.0.1:7373/oauth/meta/callback</code> as a valid OAuth redirect URI. Keep the app in <b>Development</b> mode; you are its admin, so no App Review is needed for your own accounts.`,
+				template.HTML(`Copy <b>App ID</b> and <b>App secret</b> (App settings → Basic) into JSON as shown below. Either save it as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro, or paste it here.`),
+				`Press <b>Connect</b> on a brand. In Meta's window pick <b>only that brand's Page and Instagram account</b>. One sign-in connects both. Full guide: <code>docs/meta-setup.md</code>.`,
+			}
+		},
+	},
+}
+
+func connectLabel(pl platform.Platform) string {
+	if pl.ID() == "youtube" {
+		return "YouTube channel"
+	}
+	return pl.Capabilities().Name
 }

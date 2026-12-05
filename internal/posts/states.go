@@ -23,6 +23,7 @@ const (
 	Logged            = "logged"
 	Failed            = "failed"
 	Cancelled         = "cancelled"
+	Missed            = "missed" // an app-held release time passed while antro was not running (§5.2)
 )
 
 // Schedule modes: who releases the post.
@@ -49,9 +50,12 @@ var transitions = map[string][]string{
 	AwaitingApproval:  {Confirmed, Vetoed, Draft, Cancelled},
 	VetoWindow:        {Confirmed, Vetoed, Draft, AwaitingApproval, Cancelled},
 	Vetoed:            {Draft, AwaitingApproval, VetoWindow, Cancelled},
-	Confirmed:         {Uploading, Draft, Cancelled, Failed},
-	Uploading:         {ScheduledPlatform, Published, Failed, Confirmed, Cancelled},
+	Confirmed:         {Uploading, Draft, Cancelled, Failed, Missed},
+	Uploading:         {ScheduledPlatform, QueuedApp, Published, Failed, Confirmed, Cancelled},
 	ScheduledPlatform: {Published, Cancelled, Failed},
+	QueuedApp:         {Publishing, Missed, Cancelled, Failed},
+	Publishing:        {Published, QueuedApp, Failed},
+	Missed:            {Confirmed, Draft, Cancelled},
 	Failed:            {Confirmed, Draft, Cancelled},
 	Cancelled:         {Draft},
 }
@@ -82,6 +86,7 @@ var Labels = map[string]string{
 	Logged:            "Posted by hand",
 	Failed:            "Failed",
 	Cancelled:         "Cancelled",
+	Missed:            "Missed",
 }
 
 // Editable reports whether the person can change a post's fields freely
@@ -89,7 +94,7 @@ var Labels = map[string]string{
 // keeps its state and veto timer (§5.3).
 func Editable(state string) bool {
 	switch state {
-	case Draft, Confirmed, Failed, Cancelled, AwaitingApproval, VetoWindow, Vetoed:
+	case Draft, Confirmed, Failed, Cancelled, AwaitingApproval, VetoWindow, Vetoed, Missed:
 		return true
 	}
 	return false

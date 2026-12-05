@@ -109,9 +109,9 @@ dialog .row label{flex:1}
 .chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:10px;margin:0 4px 4px 0;background:var(--panel2);color:var(--muted);white-space:nowrap}
 .chip b{color:var(--text);font-weight:600}
 .chip.st-published,.chip.st-logged{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
-.chip.st-scheduled_platform,.chip.st-queued_app{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.chip.st-scheduled_platform,.chip.st-queued_app,.chip.st-publishing{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
 .chip.st-uploading,.chip.st-confirmed,.chip.st-publishing{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
-.chip.st-failed{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.chip.st-failed,.chip.st-missed{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
 .chip.st-cancelled{text-decoration:line-through}
 .badge.agent{background:color-mix(in srgb,#7c5cff 22%,transparent);color:#a08cff}
 .btn.danger,.btn.ghost.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,transparent)}
@@ -163,7 +163,7 @@ dialog.wide[open]{display:flex}
 .thumb-row{display:flex;gap:10px;align-items:center} .thumb-row .drop{margin-top:12px}
 .posts-col{display:flex;flex-direction:column;gap:12px}
 .post-card header h2{margin:0;font-size:15px}
-.post-card.st-failed{border-color:color-mix(in srgb,var(--bad) 50%,transparent)}
+.post-card.st-failed,.post-card.st-missed{border-color:color-mix(in srgb,var(--bad) 50%,transparent)}
 .post-card.st-scheduled_platform{border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .post-card.st-published{border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
 .post-edit{margin-top:10px} .post-edit summary{cursor:pointer;color:var(--accent)}

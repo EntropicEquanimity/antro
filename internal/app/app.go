@@ -31,6 +31,9 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/id"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
 	"github.com/EntropicEquanimity/antro/internal/platform"
+	"github.com/EntropicEquanimity/antro/internal/platform/facebook"
+	"github.com/EntropicEquanimity/antro/internal/platform/instagram"
+	"github.com/EntropicEquanimity/antro/internal/platform/meta"
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
@@ -73,6 +76,12 @@ type App struct {
 // on start, as an alternative to pasting it on the Accounts page.
 func GoogleClientFile(cfg config.Config) string {
 	return filepath.Join(cfg.Data.Dir, "google-client.json")
+}
+
+// MetaAppFile is where the Meta app credentials JSON ({"app_id", "app_secret"})
+// is picked up on start, as an alternative to pasting it on the Accounts page.
+func MetaAppFile(cfg config.Config) string {
+	return filepath.Join(cfg.Data.Dir, "meta-app.json")
 }
 
 // New builds every service from cfg. Call Close when done.
@@ -130,6 +139,23 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Log.Info("imported Google OAuth client from google-client.json")
 	}
 
+	core := &meta.Core{AppConfig: func(ctx context.Context) ([]byte, error) { return a.Accounts.AppSecret(ctx, meta.AppSecretName) }}
+	ig := instagram.New(instagram.Options{Core: core, Resume: uploads.ResumeStore{Repo: a.Store.UploadSessions(), Platform: instagram.ID, Log: a.Log}, Clock: a.Clock})
+	fb := facebook.New(facebook.Options{Core: core, Quota: a.Quota, Resume: uploads.ResumeStore{Repo: a.Store.UploadSessions(), Platform: facebook.ID, Log: a.Log}, Clock: a.Clock})
+	a.Quota.Define(facebook.ID, facebook.Buckets()...)
+	for _, p := range []platform.Platform{ig, fb} {
+		if err := a.Platforms.Register(p); err != nil {
+			a.Close()
+			return nil, err
+		}
+	}
+	checkMeta := func(b []byte) error { _, err := meta.ParseAppJSON(b); return err }
+	if ok, err := a.Accounts.ImportAppSecretFile(ctx, meta.AppSecretName, MetaAppFile(cfg), checkMeta); err != nil {
+		a.Log.Warn("meta-app.json not imported", "err", err)
+	} else if ok {
+		a.Log.Info("imported Meta app credentials from meta-app.json")
+	}
+
 	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
 	a.Posts = posts.New(posts.Options{Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
 	ruleSvc.OnResume = func(ctx context.Context, d time.Duration) error { return a.Posts.ShiftVetoWindows(ctx, d) }
@@ -156,7 +182,10 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		Restart: a.RestartThen,
 	}, cfg.Update.Repo)
 
-	apps := []httpapi.AppDef{{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle}}
+	apps := []httpapi.AppDef{
+		{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle},
+		{Name: meta.AppSecretName, Label: "Meta (Instagram and Facebook)", Platforms: []string{instagram.ID, facebook.ID}, Check: checkMeta},
+	}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
 		Notice: a.notice,
 		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
