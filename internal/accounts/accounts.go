@@ -158,27 +158,48 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 	if err != nil {
 		return nil, fmt.Errorf("sign-in failed: %w", err)
 	}
-	if tok.RefreshToken == "" {
-		return nil, errors.New("the platform did not grant offline access (no refresh token); remove antro's access in your account settings and connect again")
+	var grants []platform.Grant
+	if gc, ok := c.(platform.GrantConnector); ok {
+		// Sign-ins without refresh tokens (Meta): the platform turns this
+		// token into one token per account.
+		if grants, err = gc.Grants(s.ctx(ctx), oauth2.NewClient(s.ctx(context.Background()), oauth2.StaticTokenSource(tok)), tok); err != nil {
+			return nil, err
+		}
+		for i := range grants {
+			if grants[i].Platform == "" {
+				grants[i].Platform = p.platform
+			}
+		}
+	} else {
+		if tok.RefreshToken == "" {
+			return nil, errors.New("the platform did not grant offline access (no refresh token); remove antro's access in your account settings and connect again")
+		}
+		src := cfg.TokenSource(s.ctx(context.Background()), tok)
+		infos, err := c.Discover(ctx, oauth2.NewClient(s.ctx(context.Background()), src))
+		if err != nil {
+			return nil, err
+		}
+		if t2, err := src.Token(); err == nil { // keep any refresh that happened during Discover
+			tok = t2
+		}
+		for _, info := range infos {
+			grants = append(grants, platform.Grant{Platform: p.platform, Account: info, Token: tok})
+		}
 	}
-	src := cfg.TokenSource(s.ctx(context.Background()), tok)
-	infos, err := c.Discover(ctx, oauth2.NewClient(s.ctx(context.Background()), src))
-	if err != nil {
-		return nil, err
-	}
-	if t2, err := src.Token(); err == nil { // keep any refresh that happened during Discover
-		tok = t2
+	if len(grants) == 0 {
+		return nil, errors.New("the sign-in did not give access to any account; try again and select the accounts or Pages to connect")
 	}
 	now := s.o.Clock.Now()
 	var out []store.Account
-	for _, info := range infos {
-		a, err := s.o.Store.Accounts().FindByPlatformID(ctx, p.platform, info.PlatformAccountID)
+	for _, g := range grants {
+		info := g.Account
+		a, err := s.o.Store.Accounts().FindByPlatformID(ctx, g.Platform, info.PlatformAccountID)
 		isNew := errors.Is(err, store.ErrNotFound)
 		if err != nil && !isNew {
 			return out, err
 		}
 		if isNew {
-			a = store.Account{ID: id.New(), BrandID: p.brandID, Platform: p.platform, Mode: string(platform.Auto)}
+			a = store.Account{ID: id.New(), BrandID: p.brandID, Platform: g.Platform, Mode: string(platform.Auto)}
 		}
 		a.PlatformAccountID, a.Handle, a.DisplayName, a.AvatarURL = info.PlatformAccountID, info.Handle, info.DisplayName, info.AvatarURL
 		a.Status, a.ConnectedAt = store.StatusConnected, &now
@@ -190,7 +211,7 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 		if err != nil {
 			return out, err
 		}
-		if err := s.saveToken(ctx, a.ID, tok, cfg.Scopes); err != nil {
+		if err := s.saveToken(ctx, a.ID, g.Token, cfg.Scopes); err != nil {
 			return out, err
 		}
 		s.dropSession(a.ID)
@@ -309,6 +330,17 @@ func (s *Service) Session(ctx context.Context, accountID string) (platform.Sessi
 		return platform.Session{}, a, err
 	}
 	bg := s.ctx(context.Background()) // token refreshes outlive any one request
+	if tok.RefreshToken == "" {       // per-account token that is never refreshed (Meta Page tokens)
+		if !tok.Expiry.IsZero() && !tok.Expiry.After(s.o.Clock.Now()) {
+			s.MarkNeedsReauth(ctx, accountID, "sign-in expired")
+			return platform.Session{}, a, platform.ErrReauth
+		}
+		sess := platform.Session{AccountID: accountID, PlatformAccountID: a.PlatformAccountID, Client: oauth2.NewClient(bg, oauth2.StaticTokenSource(tok))}
+		s.mu.Lock()
+		s.sessions[accountID] = &session{sess: sess}
+		s.mu.Unlock()
+		return sess, a, nil
+	}
 	src := &persistingSource{s: s, accountID: accountID, base: cfg.TokenSource(bg, tok), last: tok.AccessToken, scopes: cfg.Scopes}
 	sess := platform.Session{AccountID: accountID, PlatformAccountID: a.PlatformAccountID, Client: oauth2.NewClient(bg, oauth2.ReuseTokenSource(tok, src))}
 	s.mu.Lock()

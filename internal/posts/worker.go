@@ -22,6 +22,7 @@ type worker struct {
 	kickc   chan struct{}
 	mu      sync.Mutex
 	running map[string]*upload // post id -> upload in progress
+	pubbing map[string]bool    // post id -> app-held publish in progress
 	wg      sync.WaitGroup
 }
 
@@ -33,7 +34,7 @@ type upload struct {
 }
 
 func newWorker(s *Service) *worker {
-	return &worker{s: s, kickc: make(chan struct{}, 1), running: map[string]*upload{}}
+	return &worker{s: s, kickc: make(chan struct{}, 1), running: map[string]*upload{}, pubbing: map[string]bool{}}
 }
 
 func (w *worker) kick() {
@@ -74,7 +75,7 @@ func (s *Service) Wait(d time.Duration) {
 // Busy reports whether an upload is running or due now.
 func (s *Service) Busy() bool {
 	s.work.mu.Lock()
-	n := len(s.work.running)
+	n := len(s.work.running) + len(s.work.pubbing)
 	s.work.mu.Unlock()
 	if n > 0 {
 		return true
@@ -110,6 +111,38 @@ func (s *Service) recover(ctx context.Context) {
 	for _, p := range list {
 		_ = s.move(ctx, &p, Confirmed, ActorSystem, "antro stopped during the upload; continuing where it stopped")
 	}
+	// A publish that was interrupted may or may not have gone through. Never
+	// retry it by itself: that could post twice.
+	if pub, err := s.o.Store.Posts().List(ctx, store.PostFilter{States: []string{Publishing}}); err == nil {
+		for _, p := range pub {
+			p.Error = "antro stopped while publishing. Check the account to see whether the post went out, then press Retry only if it did not."
+			_ = s.move(ctx, &p, Failed, ActorSystem, p.Error)
+		}
+	}
+}
+
+// appGrace is how late an app-held release may still be published when antro
+// finds it overdue (a short stall); later than this it is "Missed" and waits
+// for the person (docs/SPEC.md §5.2, Q3).
+const appGrace = 15 * time.Minute
+
+// appLead returns the prepare lead time of an app-held post's platform.
+func (s *Service) appLead(ctx context.Context, p store.Post) (time.Duration, bool) {
+	a, err := s.o.Store.Accounts().Get(ctx, p.AccountID)
+	if err != nil {
+		return 0, false
+	}
+	pl, ok := s.o.Platforms.Get(a.Platform)
+	if !ok {
+		return 0, false
+	}
+	if pl.Capabilities().Hold != platform.HoldApp {
+		return 0, false
+	}
+	if ap, ok := pl.(platform.AppPublisher); ok {
+		return ap.PrepareLead(), true
+	}
+	return 30 * time.Minute, true
 }
 
 func (s *Service) due(ctx context.Context) ([]store.Post, error) {
@@ -120,9 +153,15 @@ func (s *Service) due(ctx context.Context) ([]store.Post, error) {
 	now := s.o.Clock.Now()
 	out := list[:0]
 	for _, p := range list {
-		if p.NextAttemptAt == nil || !p.NextAttemptAt.After(now) {
-			out = append(out, p)
+		if p.NextAttemptAt != nil && p.NextAttemptAt.After(now) {
+			continue
 		}
+		if p.ReleaseAt != nil {
+			if lead, app := s.appLead(ctx, p); app && p.ReleaseAt.Sub(now) > lead {
+				continue // prepared shortly before release, not at Confirm (§7.2)
+			}
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }
@@ -133,6 +172,7 @@ func (w *worker) step(ctx context.Context) {
 		return
 	}
 	s.autoApprove(ctx)
+	w.markMissed(ctx)
 	due, err := s.due(ctx)
 	if err != nil {
 		s.o.Log.Warn("release worker", "err", err)
@@ -165,6 +205,135 @@ func (w *worker) step(ctx context.Context) {
 		go w.upload(uctx, p.ID)
 	}
 	w.publishDue(ctx)
+	w.publishApp(ctx)
+}
+
+// markMissed moves confirmed app-held posts whose release time is long gone
+// to Missed, so they wait for the person instead of publishing late.
+func (w *worker) markMissed(ctx context.Context) {
+	s := w.s
+	list, err := s.o.Store.Posts().List(ctx, store.PostFilter{States: []string{Confirmed}})
+	if err != nil {
+		return
+	}
+	now := s.o.Clock.Now()
+	for _, p := range list {
+		if p.ReleaseAt == nil || now.Sub(*p.ReleaseAt) <= appGrace {
+			continue
+		}
+		if _, app := s.appLead(ctx, p); !app {
+			continue
+		}
+		w.miss(ctx, p)
+	}
+}
+
+func (w *worker) miss(ctx context.Context, p store.Post) {
+	s := w.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.o.Store.Posts().Get(ctx, p.ID)
+	if err != nil || (cur.State != Confirmed && cur.State != QueuedApp) {
+		return
+	}
+	cur.PlatformPostID, cur.RemoteState = "", ""
+	cur.Error = "antro wasn't running at the release time, so the post was not published. Publish it now, change the time, or cancel it."
+	_ = s.move(ctx, &cur, Missed, ActorSystem, "missed: "+cur.Error)
+}
+
+// publishApp publishes prepared app-held posts whose release time has come.
+func (w *worker) publishApp(ctx context.Context) {
+	s := w.s
+	list, err := s.o.Store.Posts().List(ctx, store.PostFilter{States: []string{QueuedApp}})
+	if err != nil {
+		return
+	}
+	now := s.o.Clock.Now()
+	for _, p := range list {
+		if p.ReleaseAt == nil || p.ReleaseAt.After(now) || (p.NextAttemptAt != nil && p.NextAttemptAt.After(now)) {
+			continue
+		}
+		if now.Sub(*p.ReleaseAt) > appGrace {
+			w.miss(ctx, p)
+			continue
+		}
+		w.mu.Lock()
+		if w.pubbing[p.ID] {
+			w.mu.Unlock()
+			continue
+		}
+		w.pubbing[p.ID] = true
+		w.mu.Unlock()
+		w.wg.Add(1)
+		go w.publish(ctx, p.ID)
+	}
+}
+
+func (w *worker) publish(ctx context.Context, postID string) {
+	s := w.s
+	defer w.wg.Done()
+	defer func() {
+		w.mu.Lock()
+		delete(w.pubbing, postID)
+		w.mu.Unlock()
+		w.kick()
+	}()
+	s.mu.Lock()
+	p, err := s.o.Store.Posts().Get(ctx, postID)
+	if err != nil || p.State != QueuedApp {
+		s.mu.Unlock()
+		return
+	}
+	if err := s.move(ctx, &p, Publishing, ActorSystem, "release time reached; publishing"); err != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+
+	var res platform.Result
+	t, err := s.Target(ctx, p)
+	if err == nil {
+		app, ok := t.Platform.(platform.AppPublisher)
+		if !ok {
+			err = fmt.Errorf("%s can't publish at a set time", t.Platform.Capabilities().Name)
+		} else {
+			var sess platform.Session
+			if sess, _, err = s.o.Sessions.Session(ctx, p.AccountID); err == nil {
+				res, err = app.Publish(ctx, sess, t.Publish)
+				err = s.o.Sessions.Check(ctx, p.AccountID, err)
+			}
+		}
+	}
+	bg := context.WithoutCancel(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, gerr := s.o.Store.Posts().Get(bg, postID); gerr == nil {
+		now := s.o.Clock.Now()
+		name := "the platform"
+		if t.Platform != nil {
+			name = t.Platform.Capabilities().Name
+		}
+		switch {
+		case err == nil:
+			p.PlatformPostID, p.Permalink, p.RemoteState, p.Error, p.PublishedAt = res.RemoteID, res.Permalink, res.State, "", &now
+			msg := "published on " + name
+			for _, warn := range res.Warnings {
+				msg += ". " + warn
+			}
+			_ = s.move(bg, &p, Published, ActorSystem, msg)
+		case errors.Is(err, context.Canceled):
+			_ = s.move(bg, &p, QueuedApp, ActorSystem, "antro stopped before publishing; it will try again on the next start")
+		case temporary(err) && p.Attempts < len(s.o.Retries) && now.Sub(*p.ReleaseAt) < appGrace:
+			wait := s.o.Retries[p.Attempts]
+			p.Attempts++
+			next := now.Add(wait)
+			p.NextAttemptAt, p.Error = &next, err.Error()
+			_ = s.move(bg, &p, QueuedApp, ActorSystem, fmt.Sprintf("publishing failed (%v); trying again %s", err, s.When(next)))
+		default:
+			p.Error = describe(err, name)
+			_ = s.move(bg, &p, Failed, ActorSystem, "publishing failed: "+p.Error)
+		}
+	}
 }
 
 // publishDue marks platform-held posts published once their time passes.
@@ -270,7 +439,9 @@ func (w *worker) upload(ctx context.Context, postID string) {
 		for _, warn := range res.Warnings {
 			msg += ". " + warn
 		}
-		if res.ReleaseAt != nil {
+		if res.Prepared {
+			_ = s.move(bg, &p, QueuedApp, ActorSystem, msg+"; antro publishes it "+s.When(*p.ReleaseAt)+". This PC must be on until then")
+		} else if res.ReleaseAt != nil {
 			p.ReleaseAt = res.ReleaseAt
 			_ = s.move(bg, &p, ScheduledPlatform, ActorSystem, msg+"; goes public "+s.When(*res.ReleaseAt))
 		} else {

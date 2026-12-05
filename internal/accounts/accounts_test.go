@@ -268,3 +268,41 @@ func TestAppSecrets(t *testing.T) {
 		t.Fatalf("%v %v", ok, err)
 	}
 }
+
+// grantPlatform grants two accounts per sign-in, each with its own token that
+// is never refreshed (like Meta Pages).
+type grantPlatform struct{ fakePlatform }
+
+func (grantPlatform) ID() string { return "gram" }
+func (grantPlatform) Grants(_ context.Context, _ *http.Client, signIn *oauth2.Token) ([]platform.Grant, error) {
+	return []platform.Grant{
+		{Platform: "gram", Account: platform.AccountInfo{PlatformAccountID: "UC1", DisplayName: "Page one"}, Token: &oauth2.Token{AccessToken: "at-page1", TokenType: "Bearer"}},
+		{Platform: "gram", Account: platform.AccountInfo{PlatformAccountID: "UC2", DisplayName: "Page two"}, Token: &oauth2.Token{AccessToken: "at-page2", TokenType: "Bearer", Expiry: time.Now().Add(-time.Hour)}},
+	}, nil
+}
+
+func TestGrantConnectorKeepsPerAccountTokens(t *testing.T) {
+	s, f, _ := setup(t)
+	s.o.Platforms.Register(grantPlatform{fakePlatform{f}})
+	ctx := context.Background()
+	u, err := s.StartConnect(ctx, "gram", "brand-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pu, _ := url.Parse(u)
+	accts, err := s.FinishConnect(ctx, pu.Query().Get("state"), "good-code")
+	if err != nil || len(accts) != 2 {
+		t.Fatalf("%v %v", accts, err)
+	}
+	sess, _, err := s.Session(ctx, accts[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := (fakePlatform{f}).me(sess.Client); err != nil || m["id"] == nil {
+		t.Fatalf("session with the page token: %v %v", m, err)
+	}
+	// An account whose stored token has expired needs a new sign-in, not a refresh.
+	if _, _, err := s.Session(ctx, accts[1].ID); !errors.Is(err, platform.ErrReauth) {
+		t.Fatalf("expired page token: %v", err)
+	}
+}

@@ -2,7 +2,7 @@
 
 Local command post for publishing to YouTube, Instagram and Facebook, with manual kits for X and TikTok. See [docs/SPEC.md](docs/SPEC.md).
 
-Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create wizard, Confirm, release worker) built. Next: M6 (agents, MCP, release rules).
+Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create wizard, Confirm, release worker), M6 (agents, MCP, release rules) and M3 (Instagram and Facebook) built. Next: M4 (manual X and TikTok kits).
 
 ## Prototype
 
@@ -25,6 +25,10 @@ The shortcut and the sign-in entry point at wherever `antro.exe` was when you ra
 3. Download the client JSON and either save it as `%APPDATA%\antro\google-client.json` (picked up on the next start) or paste it on the **Accounts** page.
 4. On **Accounts**, press **Connect YouTube channel** under each brand and pick the channel in Google's chooser.
 5. Try **Test upload** with a release time a few minutes ahead, turn the PC off, and check the video goes public.
+
+## Connect Instagram and Facebook
+
+Follow [docs/meta-setup.md](docs/meta-setup.md) (Pages, professional Instagram accounts, a Meta developer app, then paste the app ID and secret on **Accounts**). Instagram releases are held by antro, so the PC must be on from about 30 minutes before a scheduled Instagram post; Facebook schedules on its own servers.
 
 ## Build and run
 

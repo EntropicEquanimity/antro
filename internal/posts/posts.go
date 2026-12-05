@@ -286,13 +286,23 @@ func (s *Service) Target(ctx context.Context, p store.Post) (Target, error) {
 		case store.RoleMain:
 			if pp.MediaPath == "" {
 				pp.MediaPath = m.Path
+				pp.Main = mediaFile(m)
 			}
 		case store.RoleThumbnail:
 			pp.Thumbnail = m.Path
+		case store.RoleSlide:
+			pp.Slides = append(pp.Slides, mediaFile(m))
 		}
+	}
+	if pp.Format == platform.Carousel && len(pp.Slides) == 0 && pp.MediaPath != "" {
+		pp.Slides = []platform.MediaFile{pp.Main} // a single image post
 	}
 	t.Publish = pp
 	return t, nil
+}
+
+func mediaFile(m store.Media) platform.MediaFile {
+	return platform.MediaFile{Path: m.Path, Video: strings.HasPrefix(m.Mime, "video/"), Width: m.Width, Height: m.Height, DurationMS: m.DurationMS, Bytes: m.Bytes}
 }
 
 // Problems lists what stops a post from being released, from antro's own
@@ -323,10 +333,15 @@ func (s *Service) problems(t Target) []platform.Problem {
 	if _, ok := caps.Formats[t.Publish.Format]; !ok {
 		bad("format", fmt.Sprintf("%s can't take a %s.", caps.Name, kindLabel(string(t.Publish.Format))))
 	}
-	if t.Publish.MediaPath == "" && t.Publish.Format != platform.Carousel {
-		bad("media", "Add the video file first.")
+	if t.Publish.MediaPath == "" && len(t.Publish.Slides) == 0 {
+		bad("media", "Add the video file (or images for a carousel) first.")
 	}
-	if t.Post.ReleaseAt != nil && !Uploaded(t.Post.State) && !t.Post.ReleaseAt.After(s.o.Clock.Now().Add(time.Minute)) {
+	// An app-held post may be a little late (a short stall); longer is "Missed".
+	slack := time.Minute
+	if caps.Hold == platform.HoldApp {
+		slack = -appGrace
+	}
+	if t.Post.ReleaseAt != nil && !Uploaded(t.Post.State) && t.Post.State != QueuedApp && !t.Post.ReleaseAt.After(s.o.Clock.Now().Add(slack)) {
 		bad("release_at", "The release time has passed. Pick a new time, or clear it to release on Confirm.")
 	}
 	pub, ok := t.Platform.(platform.Publisher)
@@ -334,7 +349,7 @@ func (s *Service) problems(t Target) []platform.Problem {
 		bad("account", caps.Name+" posts are made by hand; that arrives in M4.")
 		return ps
 	}
-	if t.Publish.MediaPath == "" {
+	if t.Publish.MediaPath == "" && len(t.Publish.Slides) == 0 {
 		return ps
 	}
 	return append(ps, pub.Validate(context.Background(), t.Publish)...)
@@ -410,7 +425,11 @@ func (s *Service) Plan(t Target) string {
 	case platform.HoldPlatform:
 		return "Upload to " + name + " now as private; " + caps.Name + " makes it public at " + when + ", even if this PC is off."
 	case platform.HoldApp:
-		return "Publish to " + name + " at " + when + ". This PC must be on."
+		lead := 30 * time.Minute
+		if ap, ok := t.Platform.(platform.AppPublisher); ok {
+			lead = ap.PrepareLead()
+		}
+		return fmt.Sprintf("Prepare the post on %s about %d minutes before %s and publish it at that time. This PC must be on from then until it is published.", name, int(lead.Minutes()), when)
 	}
 	return "Remind you to post on " + name + " at " + when + "."
 }
@@ -423,6 +442,7 @@ func (s *Service) When(t time.Time) string {
 // Cancel stops a post. A video the platform holds for a later release is set
 // back to private with no release time; antro never deletes a video.
 func (s *Service) Cancel(ctx context.Context, postID, actor string) (store.Post, error) {
+	var cancelDeleted bool
 	s.mu.Lock()
 	p, err := s.o.Store.Posts().Get(ctx, postID)
 	if err != nil {
@@ -434,7 +454,7 @@ func (s *Service) Cancel(ctx context.Context, postID, actor string) (store.Post,
 		s.mu.Unlock()
 		s.work.stop(postID) // the worker moves it to cancelled when the upload ends
 		return s.waitState(ctx, postID, Cancelled)
-	case ScheduledPlatform:
+	case ScheduledPlatform, QueuedApp:
 		s.mu.Unlock()
 		t, err := s.Target(ctx, p)
 		if err != nil {
@@ -452,13 +472,25 @@ func (s *Service) Cancel(ctx context.Context, postID, actor string) (store.Post,
 		s.mu.Lock()
 		p, _ = s.o.Store.Posts().Get(ctx, postID)
 		p.RemoteState = "private, release cancelled"
+		if p.State == QueuedApp {
+			p.RemoteState = "cancelled before publishing"
+		}
+		if t.Platform.Capabilities().CancelDeletes {
+			p.RemoteState = "removed from the platform"
+		}
+		cancelDeleted = t.Platform.Capabilities().CancelDeletes
 	}
 	defer s.mu.Unlock()
 	if !CanMove(p.State, Cancelled) {
 		return p, refuse("not_cancellable", "A post that is %s can't be cancelled.", strings.ToLower(Labels[p.State]))
 	}
 	msg := "cancelled"
-	if p.PlatformPostID != "" {
+	switch {
+	case cancelDeleted:
+		msg = "cancelled; the scheduled post was removed from the platform"
+	case p.State == QueuedApp:
+		msg = "cancelled; nothing was published"
+	case p.PlatformPostID != "":
 		msg = "cancelled; the video stays on the channel as private"
 	}
 	return p, s.move(ctx, &p, Cancelled, actor, msg)
@@ -487,9 +519,12 @@ func (s *Service) Retry(ctx context.Context, postID, actor string) (store.Post, 
 		s.mu.Unlock()
 		return p, err
 	}
-	if p.State != Failed {
+	if p.State != Failed && p.State != Missed {
 		s.mu.Unlock()
-		return p, refuse("not_failed", "Only failed posts can be retried.")
+		return p, refuse("not_failed", "Only failed or missed posts can be retried.")
+	}
+	if p.State == Missed { // "Publish now": the old release time is gone
+		p.ReleaseAt, p.ScheduleMode = nil, ModeNow
 	}
 	t, err := s.Target(ctx, p)
 	if err != nil {

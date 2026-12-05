@@ -23,6 +23,35 @@ import (
 // item (POST /api/v1/media). AddMedia moves them out of it.
 func IncomingDir(mediaDir string) string { return filepath.Join(mediaDir, "incoming") }
 
+// RemoveSlide deletes one carousel slide of an item whose posts haven't been
+// confirmed yet. Only the person removes media; agents add new items instead.
+func (s *Service) RemoveSlide(ctx context.Context, mediaID, actor string) (string, error) {
+	if posts.IsAgent(actor) {
+		return "", refuse("person_only", "Only the person can remove media.")
+	}
+	m, err := s.o.Store.Media().Get(ctx, mediaID)
+	if err != nil {
+		return "", err
+	}
+	if m.Role != store.RoleSlide {
+		return "", refuse("not_a_slide", "Only carousel slides can be removed; replace a video or thumbnail by adding a new one.")
+	}
+	list, err := s.o.Store.Posts().List(ctx, store.PostFilter{ItemID: m.ItemID})
+	if err != nil {
+		return "", err
+	}
+	for _, p := range list {
+		if p.State != posts.Draft && p.State != posts.Cancelled && p.State != posts.Failed {
+			return "", refuse("has_live_posts", "A post of this carousel is already confirmed or uploaded; cancel it before changing the slides.")
+		}
+	}
+	if err := s.o.Store.Media().Delete(ctx, mediaID); err != nil {
+		return "", err
+	}
+	_ = os.Remove(m.Path)
+	return m.ItemID, nil
+}
+
 // AddMedia copies a file into the item's library folder and records it. A
 // file from the drag-and-drop folder is moved instead. Adding a main video
 // or a thumbnail replaces the previous one.
