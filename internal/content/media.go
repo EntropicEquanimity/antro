@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/EntropicEquanimity/antro/internal/id"
+	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/store"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
 )
@@ -42,9 +43,15 @@ func (s *Service) AddMedia(ctx context.Context, itemID string, in MediaIn, actor
 	} else if in.Role == store.RoleSlide {
 		exts = append(append([]string{}, uploads.ImageExts...), uploads.VideoExts...)
 	}
+	if err := s.agentGuard(ctx, item, actor); err != nil {
+		return store.Media{}, err
+	}
 	src, err := uploads.CleanPath(in.Path, exts)
 	if err != nil {
 		return store.Media{}, refuse("bad_path", "%s", err.Error())
+	}
+	if posts.IsAgent(actor) && !s.agentMayRead(src) {
+		return store.Media{}, refuse("path_not_allowed", "Agents can only attach files from the allowed folders (agents.media_roots in config.toml); %s is outside them.", src)
 	}
 	fi, err := os.Stat(src)
 	if err != nil || fi.IsDir() {
@@ -214,4 +221,31 @@ func FFProbe(run func(ctx context.Context, name string, args ...string) *exec.Cm
 		}
 		return p, nil
 	}
+}
+
+// agentMayRead reports whether path is inside the folders agents may use:
+// the drag-and-drop folder and the configured roots. Links are resolved
+// first, so a shortcut can't point outside.
+func (s *Service) agentMayRead(path string) bool {
+	real := func(p string) string {
+		if a, err := filepath.Abs(p); err == nil {
+			p = a
+		}
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		return filepath.Clean(p)
+	}
+	target := real(path)
+	roots := append([]string{IncomingDir(s.o.MediaDir)}, s.o.AgentRoots...)
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		rel, err := filepath.Rel(real(root), target)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return true
+		}
+	}
+	return false
 }

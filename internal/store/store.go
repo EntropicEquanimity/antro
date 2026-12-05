@@ -27,6 +27,10 @@ type Store interface {
 	Media() MediaRepo
 	Posts() PostRepo
 	PostEvents() PostEventRepo
+	Agents() AgentRepo
+	Rules() RuleRepo
+	Guardrails() GuardrailRepo
+	Briefs() BriefRepo
 	Ping(ctx context.Context) error
 	Close() error
 }
@@ -140,10 +144,20 @@ type Activity struct {
 	Message                           string
 }
 
+// ActivityFilter narrows the activity log. Zero values match everything.
+type ActivityFilter struct {
+	Actor      string // exact actor, or "agent:" for every agent
+	ObjectType string
+	ObjectID   string
+	Before     *time.Time
+	Limit      int
+}
+
 // ActivityRepo stores the activity log.
 type ActivityRepo interface {
 	Add(ctx context.Context, a Activity) error
 	List(ctx context.Context, limit int) ([]Activity, error)
+	Find(ctx context.Context, f ActivityFilter) ([]Activity, error)
 }
 
 // ContentItem is one thing the person wants to release: a long video, a
@@ -258,4 +272,75 @@ type PostEvent struct {
 type PostEventRepo interface {
 	Add(ctx context.Context, e PostEvent) error
 	List(ctx context.Context, postID string) ([]PostEvent, error)
+}
+
+// Agent is an AI program that uses antro with its own token.
+type Agent struct {
+	ID           string // its name, e.g. "publisher"
+	Role         string
+	Capabilities []string
+	Status       string // idle | working
+	CurrentTask  string
+	LastSeenAt   *time.Time
+	CreatedAt    time.Time
+}
+
+// AgentToken is a hashed agent token.
+type AgentToken struct {
+	ID, AgentID, Hash string
+	CreatedAt         time.Time
+	LastUsedAt        *time.Time
+	RevokedAt         *time.Time
+}
+
+// AgentRepo stores agents and their tokens.
+type AgentRepo interface {
+	List(ctx context.Context) ([]Agent, error)
+	Get(ctx context.Context, id string) (Agent, error)
+	Create(ctx context.Context, a Agent) error
+	Update(ctx context.Context, a Agent) error
+	Delete(ctx context.Context, id string) error
+	AddToken(ctx context.Context, t AgentToken) error
+	TokenByHash(ctx context.Context, hash string) (AgentToken, error)
+	Tokens(ctx context.Context, agentID string) ([]AgentToken, error)
+	TouchToken(ctx context.Context, id string, at time.Time) error
+	RevokeTokens(ctx context.Context, agentID string, at time.Time) error
+}
+
+// Rule is a release rule for a brand ("brand:<id>") or an account ("account:<id>").
+type Rule struct {
+	Scope     string
+	Mode      string // ask | auto | off
+	VetoHours float64
+	DailyCap  int
+	UpdatedAt time.Time
+}
+
+// RuleRepo stores release rules.
+type RuleRepo interface {
+	List(ctx context.Context) ([]Rule, error)
+	Put(ctx context.Context, r Rule) error
+	Delete(ctx context.Context, scope string) error
+}
+
+// GuardrailRepo is a key/value table for guardrails.
+type GuardrailRepo interface {
+	All(ctx context.Context) (map[string]string, error)
+	Set(ctx context.Context, key, value string) error
+}
+
+// Brief is a request from the person to agents.
+type Brief struct {
+	ID, BrandID, Kind, Title, Notes string
+	DueAt                           *time.Time
+	State, ClaimedBy, ItemID        string
+	CreatedAt, UpdatedAt            time.Time
+}
+
+// BriefRepo stores briefs.
+type BriefRepo interface {
+	List(ctx context.Context, states []string) ([]Brief, error)
+	Get(ctx context.Context, id string) (Brief, error)
+	Create(ctx context.Context, b Brief) error
+	Update(ctx context.Context, b Brief) error
 }

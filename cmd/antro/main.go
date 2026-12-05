@@ -34,7 +34,8 @@ Usage:
   antro rollback [--config path] [--port n]                undo the last self-update (previous build and database)
   antro release-key                                        make a release signing key pair (one-time GitHub setup)
   antro version                                            print the version
-  antro mcp                                                MCP server for agents (arrives in M6)
+  antro mcp                                                MCP server for agents (reads ANTRO_TOKEN and ANTRO_URL)
+  antro agent add|list|token|revoke|delete [name]          manage agents and their tokens
 
 Config file: %s
 `
@@ -66,7 +67,9 @@ func main() {
 	case "release-key":
 		err = releaseKey()
 	case "mcp":
-		err = fmt.Errorf("the MCP server arrives in milestone M6")
+		err = mcpCmd(args)
+	case "agent":
+		err = agentCmd(args)
 	case "help", "-h", "--help":
 		fmt.Printf(usage, config.DefaultPath())
 	default:
