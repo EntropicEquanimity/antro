@@ -59,11 +59,19 @@ func TestSignInLinkSetsCookieOnce(t *testing.T) {
 	if !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("cookie flags: %+v", ck)
 	}
+	if ck.Value == m.Key() || ck.MaxAge <= 0 || ck.MaxAge > 24*3600 {
+		t.Fatalf("cookie must be a short-lived token, not the secret: %+v", ck)
+	}
 	if w := sdo(h, "GET", "/session/enter?code="+code, nil); w.Code != 401 {
 		t.Fatalf("a code must work once: %d", w.Code)
 	}
 	if w := sdo(h, "GET", "/", func(r *http.Request) { r.AddCookie(ck) }); w.Code != 200 {
 		t.Fatalf("cookie page: %d", w.Code)
+	}
+	// The secret itself is not accepted as a cookie.
+	fake := &http.Cookie{Name: session.CookieName, Value: m.Key()}
+	if w := sdo(h, "GET", "/", func(r *http.Request) { r.AddCookie(fake) }); w.Code != 401 {
+		t.Fatalf("secret as cookie: %d", w.Code)
 	}
 	// A page on another site can't ride the cookie to change things.
 	w = sdo(h, "POST", "/api/v1/system/stop", func(r *http.Request) { r.AddCookie(ck); r.Header.Set("Sec-Fetch-Site", "cross-site") })

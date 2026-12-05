@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -37,13 +38,35 @@ var dataDir string
 func SetDataDir(dir string) { dataDir = dir }
 
 // Authorize marks req as made by the person, if the secret file exists.
+// The secret is only sent to a listener that identifies itself as antro, so
+// another program that grabbed the port never sees it.
 func Authorize(req *http.Request) {
-	if dataDir == "" {
+	if dataDir == "" || !isAntro(req.URL.Scheme+"://"+req.URL.Host) {
 		return
 	}
 	if k, err := session.ReadKey(dataDir); err == nil {
 		req.Header.Set(session.Header, k)
 	}
+}
+
+// isAntro asks base's health endpoint who answers. The endpoint is open and
+// carries no secret; antro names itself in it.
+func isAntro(base string) bool {
+	resp, err := (&http.Client{Timeout: 1500 * time.Millisecond}).Get(base + "/api/v1/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var h struct {
+		App      string `json:"app"`
+		Instance string `json:"instance"`
+		Database string `json:"database"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h) != nil {
+		return false
+	}
+	// Copies before the "app" field existed answered with instance + database.
+	return h.App == "antro" || (h.Instance != "" && h.Database != "")
 }
 
 // SignedInURL is the address to open the dashboard in a browser, signed in:

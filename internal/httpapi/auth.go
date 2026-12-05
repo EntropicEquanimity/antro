@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/session"
@@ -115,16 +116,20 @@ func (d Deps) requirePerson(next http.Handler, w http.ResponseWriter, r *http.Re
 			d.signInNeeded(w, r)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: session.CookieName, Value: d.Session.Key(), Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteLaxMode, MaxAge: 10 * 365 * 24 * 3600})
+		setSessionCookie(w, d.Session)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	viaCookie := false
 	ok := d.Session.Valid(r.Header.Get(session.Header))
 	if !ok {
-		if c, err := r.Cookie(session.CookieName); err == nil && d.Session.Valid(c.Value) {
-			ok, viaCookie = true, true
+		if c, err := r.Cookie(session.CookieName); err == nil {
+			if valid, left := d.Session.CheckToken(c.Value); valid {
+				ok, viaCookie = true, true
+				if session.ShouldRenew(left) { // rotate while the dashboard is in use
+					setSessionCookie(w, d.Session)
+				}
+			}
 		}
 	}
 	if !ok {
@@ -139,6 +144,13 @@ func (d Deps) requirePerson(next http.Handler, w http.ResponseWriter, r *http.Re
 		}
 	}
 	next.ServeHTTP(w, r)
+}
+
+// setSessionCookie gives the browser a fresh short-lived token. The cookie
+// never holds the secret itself.
+func setSessionCookie(w http.ResponseWriter, m *session.Manager) {
+	http.SetCookie(w, &http.Cookie{Name: session.CookieName, Value: m.NewToken(), Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteLaxMode, MaxAge: int(session.TokenTTL / time.Second)})
 }
 
 func (d Deps) signInNeeded(w http.ResponseWriter, r *http.Request) {
