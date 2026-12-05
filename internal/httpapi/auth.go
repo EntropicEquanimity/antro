@@ -111,6 +111,12 @@ func (d Deps) requirePerson(next http.Handler, w http.ResponseWriter, r *http.Re
 	case path == "/api/v1/health" || strings.HasPrefix(path, "/static/"):
 		next.ServeHTTP(w, r)
 		return
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/oauth/") && strings.HasSuffix(path, "/callback"):
+		// The platform sends the browser back here, sometimes on the host name
+		// "localhost" where the dashboard cookie (set for 127.0.0.1) is not
+		// sent. The one-time, unguessable state parameter protects it instead.
+		next.ServeHTTP(w, r)
+		return
 	case path == "/session/enter" && r.Method == http.MethodGet:
 		if !d.Session.Redeem(r.URL.Query().Get("code")) {
 			d.signInNeeded(w, r)

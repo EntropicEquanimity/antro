@@ -22,6 +22,14 @@ type AppCard struct {
 	FileHint    string          // where a downloaded client file is picked up automatically
 	Steps       []template.HTML // one-time setup steps (trusted, written in this program)
 	Placeholder string          // example of what to paste
+	Fields      []AppField      // plain input fields; when set they replace the JSON box (JSON stays under "paste JSON instead")
+}
+
+// AppField is one plain input of an app's setup form.
+type AppField struct {
+	Key, Label string
+	Hint       template.HTML // trusted, written in this program
+	Secret     bool          // masked, with a show/hide toggle
 }
 
 // BrandCard groups a brand's accounts.

@@ -26,12 +26,22 @@
 
   // Step 1: save the platform app JSON.
   $$('[data-toggle]').forEach(b => b.addEventListener('click', () => $('#' + b.dataset.toggle).classList.toggle('hidden')));
+  $$('[data-reveal]').forEach(b => b.addEventListener('click', () => {
+    const i = b.parentElement.querySelector('input'); const show = i.type === 'password';
+    i.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show';
+  }));
   $$('.app-form').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
     const msg = $('.form-msg', f);
     msg.textContent = 'Saving…';
     try {
-      await api('PUT', '/platform-apps/' + f.dataset.app, f.json.value.trim(), true);
+      let body;
+      if (f.dataset.keys) {
+        const o = {};
+        f.dataset.keys.trim().split(/\s+/).forEach(k => { o[k] = f.elements[k].value.trim(); });
+        body = JSON.stringify(o);
+      } else body = f.json.value.trim();
+      await api('PUT', '/platform-apps/' + f.dataset.app, body, true);
       location.reload();
     } catch (err) { msg.textContent = err.message; msg.className = 'form-msg err'; }
   }));

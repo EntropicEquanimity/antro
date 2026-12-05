@@ -67,6 +67,11 @@ type Core struct {
 
 func (*Core) Provider() string { return Provider }
 
+// RedirectHost makes the sign-in come back to http://localhost:<port>.
+// Meta's "Enforce HTTPS" blocks http redirects except for the host name
+// "localhost" (apps in Development mode); 127.0.0.1 is refused.
+func (*Core) RedirectHost() string { return "localhost" }
+
 // OAuthConfig implements platform.OAuthConnector.
 func (c *Core) OAuthConfig(ctx context.Context) (*oauth2.Config, error) {
 	if c.AppConfig == nil {
