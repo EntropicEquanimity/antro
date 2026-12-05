@@ -12,7 +12,7 @@
   const KINDS = {
     long: { label: 'Video', hint: '16:9, any length' },
     short: { label: 'Short', hint: 'Vertical 9:16 or square, up to 3 minutes' },
-    carousel: { label: 'Carousel', hint: 'Images; arrives with Instagram (M3)', off: true },
+    carousel: { label: 'Carousel', hint: 'Up to 10 JPG images or clips (Instagram, Facebook)' },
   };
   let data = null; // brands, accounts, platforms
   let w = null;    // wizard state
@@ -29,7 +29,7 @@
 
   async function open(kind) {
     try { await load(); } catch (err) { window.antro.alertBox(err.message); return; }
-    w = { step: 0, kind, file: null, filePath: '', thumb: null, thumbPath: '', sent: {}, title: '', desc: '', tags: '',
+    w = { step: 0, kind, slides: [], file: null, filePath: '', thumb: null, thumbPath: '', sent: {}, title: '', desc: '', tags: '',
       brand: (data.brands[0] || {}).ID || '', picked: null, posts: {}, sched: 'now', oneAt: '', perAt: {}, item: null, tab: null, busy: false };
     render();
     dlg.showModal();
@@ -55,7 +55,8 @@
 
   function canGo() {
     if (w.busy) return 'Working…';
-    if (w.step === 0 && !w.filePath) return 'Add the video file to continue';
+    if (w.step === 0 && w.kind === 'carousel' && !w.slides.length) return 'Add at least one image to continue';
+    if (w.step === 0 && w.kind !== 'carousel' && !w.filePath) return 'Add the video file to continue';
     if (w.step === 1 && !w.title.trim()) return 'A title is required';
     if (w.step === 2 && !pickedIDs().length) return 'Pick at least one account';
     return '';
@@ -98,6 +99,7 @@
         el('b', K.label), el('div.small.muted', K.hint)));
     });
     body.append(kinds);
+    if (w.kind === 'carousel') return stepSlides(body);
     const zone = el('div.drop' + (w.filePath ? '.has-file' : ''),
       el('b', w.file ? '✓ ' + w.file : 'Drop the video file here'), ' ',
       el('span.muted', w.file ? '· drop another to replace it, or ' : 'or ', el('button.link', { type: 'button', dataset: { pick: '' } }, 'choose a file')),
@@ -120,6 +122,24 @@
     body.append(el('p.small.muted', 'antro copies the file into its media library, so you can move or delete the original afterwards.'));
   }
 
+  function stepSlides(body) {
+    const zone = el('div.drop' + (w.slides.length ? '.has-file' : ''),
+      el('b', 'Drop up to 10 images or clips here'), ' ',
+      el('span.muted', '(JPG images; Instagram does not take PNG) or ', el('button.link', { type: 'button', dataset: { pick: '' } }, 'choose files')),
+      el('div.drop-status.small.muted'), el('div.bar.hidden', el('i')));
+    body.append(zone);
+    window.antro.dropZone(zone, {
+      accept: 'image/jpeg,image/png,video/*', multiple: true,
+      onStart: () => { w.busy = true; updateFoot(); },
+      onDone: (path, f) => { w.busy = false; if (w.slides.length < 10) w.slides.push({ path, name: f.name }); if (!w.title) w.title = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(); render(); },
+      onError: () => { w.busy = false; updateFoot(); },
+    });
+    const list = el('ol.slides');
+    w.slides.forEach((s, i) => list.append(el('li', s.name, ' ', el('button.link', { type: 'button', title: 'Move up', onclick: () => { if (i) { [w.slides[i - 1], w.slides[i]] = [w.slides[i], w.slides[i - 1]]; render(); } } }, '↑'), ' ',
+      el('button.link', { type: 'button', title: 'Remove', onclick: () => { w.slides.splice(i, 1); render(); } }, '✕'))));
+    body.append(list, el('p.small.muted', 'Slides appear in this order. A carousel with one image is posted as a single image.'));
+  }
+
   // ---- step 2: details
   function counter(input, max) {
     const c = el('div.counter.small.muted');
@@ -139,6 +159,7 @@
     desc.value = w.desc;
     body.append(el('label', 'Description', desc), counter(desc, 5000));
     body.append(el('label', 'Tags (comma separated)', el('input', { value: w.tags, placeholder: 'gamedev, indiedev, unity', oninput: e => { w.tags = e.target.value; } })));
+    if (w.kind === 'carousel') { window.antro.paint(body); return; }
     const zone = el('div.drop.small-drop' + (w.thumbPath ? '.has-file' : ''),
       el('b', w.thumb ? '✓ ' + w.thumb : 'Drop a thumbnail here'), ' ',
       el('span.muted', '(optional, JPG or PNG up to 2 MB) or ', el('button.link', { type: 'button', dataset: { pick: '' } }, 'choose a file')),
@@ -157,14 +178,17 @@
   async function saveItem() {
     const tags = w.tags.split(',').map(s => s.trim()).filter(Boolean);
     if (!w.item) {
-      const media = [{ path: w.filePath, role: 'main' }];
+      const media = w.kind === 'carousel' ? w.slides.map(x => ({ path: x.path, role: 'carousel_slide' })) : [{ path: w.filePath, role: 'main' }];
       if (w.thumbPath) media.push({ path: w.thumbPath, role: 'thumbnail' });
       w.item = await api('POST', '/content', { kind: w.kind, title: w.title, description: w.desc, tags, brand_id: w.brand, media });
-      w.sent = { file: w.filePath, thumb: w.thumbPath };
+      w.sent = { file: w.filePath, thumb: w.thumbPath, slides: w.slides.length };
       return;
     }
     await api('PATCH', '/content/' + w.item.id, { kind: w.kind, title: w.title, description: w.desc, tags, brand_id: w.brand });
-    if (w.filePath !== w.sent.file) { await api('POST', '/content/' + w.item.id + '/media', { path: w.filePath, role: 'main' }); w.sent.file = w.filePath; }
+    if (w.kind === 'carousel') {
+      for (const x of w.slides.slice(w.sent.slides || 0)) await api('POST', '/content/' + w.item.id + '/media', { path: x.path, role: 'carousel_slide' });
+      w.sent.slides = w.slides.length;
+    } else if (w.filePath !== w.sent.file) { await api('POST', '/content/' + w.item.id + '/media', { path: w.filePath, role: 'main' }); w.sent.file = w.filePath; }
     if (w.thumbPath && w.thumbPath !== w.sent.thumb) { await api('POST', '/content/' + w.item.id + '/media', { path: w.thumbPath, role: 'thumbnail' }); w.sent.thumb = w.thumbPath; }
   }
 

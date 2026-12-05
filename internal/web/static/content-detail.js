@@ -31,6 +31,11 @@
     },
   }));
 
+  $$('[data-drop-slide]').forEach(b => b.addEventListener('click', () => {
+    b.disabled = true;
+    api('DELETE', '/media/' + b.dataset.dropSlide).then(reload, e => { b.disabled = false; fail(e); });
+  }));
+
   // Item form.
   const form = $('#item-form');
   form.addEventListener('submit', async e => {
@@ -77,10 +82,10 @@
     const act = b.dataset.act;
     if (act === 'confirm') return confirmPosts([id]);
     if (act === 'cancel') {
-      const scheduled = card.dataset.state === 'scheduled_platform';
+      const scheduled = card.dataset.state === 'scheduled_platform' || card.dataset.state === 'queued_app';
       return ask({
         title: 'Cancel ' + name + '?',
-        intro: scheduled ? 'The video stays on ' + b.dataset.platform + ' as private with no release time. antro never deletes a video.'
+        intro: scheduled ? (b.dataset.note || 'The release is cancelled.')
           : card.dataset.state === 'uploading' ? 'The upload stops. Nothing is published.' : 'The post won\'t be sent. You can bring it back to draft later.',
         ok: 'Cancel it', danger: true,
         run: async () => { await api('POST', '/posts/' + id + '/cancel'); reload(); },
