@@ -73,7 +73,7 @@ func TestManualKitReminderAndLog(t *testing.T) {
 		t.Fatalf("states %s %s", gx.State, gt.State)
 	}
 	// TikTok had no release time: reminded at once. X waits for its time.
-	if len(notes) != 1 || !strings.Contains(notes[0].Title, "TikTok") || notes[0].Path != "/manual" {
+	if len(notes) != 1 || !strings.Contains(notes[0].Title, "TikTok") || !strings.HasPrefix(notes[0].Path, "/manual#post-") {
 		t.Fatalf("notes: %+v", notes)
 	}
 	e.run()
