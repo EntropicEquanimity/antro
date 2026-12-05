@@ -14,7 +14,7 @@ func TestPagesRender(t *testing.T) {
 	}
 	for _, p := range append([]Page{{Slug: ""}}, Pages...) {
 		path := "/" + p.Slug
-		if p.Slug == "home" {
+		if p.Slug == "home" || p.Href != "" {
 			continue
 		}
 		w := httptest.NewRecorder()

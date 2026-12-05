@@ -160,7 +160,8 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
 		Notice: a.notice,
 		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
-			"content": a.contentPage, "content-detail": a.contentDetailPage}})
+			"content": a.contentPage, "content-detail": a.contentDetailPage,
+			"approvals": noData, "activity": noData, "briefs": noData, "agents": noData}})
 	if err != nil {
 		a.Close()
 		return nil, err
@@ -308,3 +309,6 @@ func (a *App) notice(ctx context.Context) (string, string) {
 func (a *App) settingsPage(r *http.Request) (any, error) {
 	return a.Updates.Status(r.Context()), nil
 }
+
+// noData is for pages the browser fills in from the API.
+func noData(*http.Request) (any, error) { return struct{}{}, nil }

@@ -347,7 +347,7 @@ func (d Deps) getRules(w http.ResponseWriter, r *http.Request) {
 		ruleView
 		Source string `json:"source"` // account | brand | default
 	}
-	var effective []eff
+	effective := []eff{}
 	accts, _ := d.Store.Accounts().List(ctx)
 	for _, a := range accts {
 		e := eff{AccountID: a.ID, AccountName: a.DisplayName, Platform: a.Platform, BrandID: a.BrandID, Auto: a.Mode == "auto", Source: "default",
