@@ -211,7 +211,7 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 		}
 	}
 	if len(grants) == 0 {
-		return nil, errors.New("the sign-in did not give access to any account; try again and select the accounts or Pages to connect")
+		return nil, errors.New("the sign-in did not give access to any account; try again and tick the accounts or Pages to connect in the sign-in window")
 	}
 	now := s.o.Clock.Now()
 	var out []store.Account

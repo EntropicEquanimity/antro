@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/EntropicEquanimity/antro/internal/platform"
@@ -87,5 +88,29 @@ func TestAPIErrorMapping(t *testing.T) {
 	}
 	if errors.Is(parseError(400, []byte(`{"error":{"message":"bad","code":100}}`)), platform.ErrReauth) {
 		t.Fatal("code 100 is not a reauth")
+	}
+}
+
+func TestGrantsNoPagesExplains(t *testing.T) {
+	for _, tc := range []struct {
+		perms, want string
+	}{
+		{`[{"permission":"pages_show_list","status":"declined"}]`, "pages_show_list"},
+		{`[{"permission":"pages_show_list","status":"granted"}]`, "no Facebook Page"},
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v23.0/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "long"})
+		})
+		mux.HandleFunc("/v23.0/me/accounts", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[]}`)) })
+		perms := tc.perms
+		mux.HandleFunc("/v23.0/me/permissions", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":` + perms + `}`)) })
+		srv := httptest.NewServer(mux)
+		c := &Core{Graph: Graph{Base: srv.URL}, AppConfig: func(context.Context) ([]byte, error) { return []byte(`{"app_id":"1","app_secret":"s"}`), nil }}
+		_, err := c.Grants(context.Background(), nil, &oauth2.Token{AccessToken: "short"})
+		srv.Close()
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "linked to that Page") {
+			t.Errorf("want %q in %v", tc.want, err)
+		}
 	}
 }
