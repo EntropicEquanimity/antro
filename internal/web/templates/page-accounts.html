@@ -1,15 +1,26 @@
 {{if .Notice}}<div class="banner ok-banner">Connected <b>{{.Notice}}</b>.</div>{{end}}
+{{if .Reconnect}}<div class="banner" id="reconnect-note" data-reconnect="{{.Reconnect}}">Opening Google to reconnect your channel…</div>{{end}}
 {{if .Error}}<div class="banner err-banner">{{.Error}}</div>{{end}}
 
-{{range .Apps}}
+{{define "appcard"}}
 <section class="card setup" id="app-{{.Name}}">
   <h2>{{if .Configured}}<span class="badge ok">Ready</span>{{else}}<span class="badge warn">Step 1</span>{{end}} {{.Label}} app</h2>
   {{if .Configured}}
   <p class="muted">The OAuth client is saved (encrypted). You can connect channels below. <button class="link" data-toggle="replace-{{.Name}}">Replace it</button></p>
+  {{else if eq .Name "google-oauth-client"}}
+  <p class="muted">Five short steps, one at a time. antro can't see inside Google's pages, so you tick each one yourself; the last step ticks itself.</p>
+  <ol class="gwiz howto" data-wiz="{{.Name}}">
+    {{range .Steps}}<li>{{.}}</li>{{end}}
+  </ol>
+  <div class="gwiz-nav row hidden" data-wiz-nav="{{.Name}}"><button class="btn ghost small" type="button" data-wiz-back>Back</button><span class="small muted" data-wiz-count></span><button class="btn primary" type="button" data-wiz-next>Done, next step</button></div>
   {{else}}
   <ol class="howto">
     {{range .Steps}}<li>{{.}}</li>{{end}}
   </ol>
+  {{end}}
+  {{if and (not .Configured) (eq .Name "google-oauth-client")}}
+  <div class="found hidden" id="found-{{.Name}}" data-found="{{.Name}}"><b>Found <span data-found-name></span> in your Downloads.</b> <button class="btn primary" type="button" data-use-found="{{.Name}}">Use this file</button> <span class="form-msg small"></span></div>
+  <div class="drop small-drop" data-drop-app="{{.Name}}">Drop the downloaded <code>client_secret_….json</code> here<div class="drop-status small muted"></div></div>
   {{end}}
   {{if .Fields}}
   <form class="app-form app-fields{{if .Configured}} hidden{{end}}" id="replace-{{.Name}}" data-app="{{.Name}}" data-keys="{{range .Fields}}{{.Key}} {{end}}">
@@ -35,6 +46,9 @@
 </section>
 {{end}}
 
+{{range .Apps}}{{template "appcard" .}}{{end}}
+{{with .MoreApps}}<details class="card more-platforms"><summary><b>More platforms</b> <span class="muted small">Instagram and Facebook (paused, optional)</span></summary>{{range .}}{{template "appcard" .}}{{end}}</details>{{end}}
+
 <div class="grid">
 {{range .Brands}}
 <section class="card brand">
@@ -52,10 +66,11 @@
     <div class="acct-main">
       <div><b>{{.Name}}</b> <span class="muted">{{.Handle}}</span></div>
       <div class="small muted">{{.PlatformName}} · <span class="st st-{{.Status}}">{{.StatusLabel}}</span>{{if .LastSync}} · synced {{local .LastSync}}{{end}}</div>
+      {{if .Expiry}}<div class="small {{if .Expiring}}err{{else}}muted{{end}}">{{.Expiry}}{{if not .Expiring}} <a href="/setup">Stop this</a>{{end}}</div>{{end}}
       {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> {{.FollowerLabel}}</span>{{if .Views}}<span><b>{{num .Views}}</b> views</span>{{end}}<span><b>{{num .Posts}}</b> {{.PostsLabel}}</span></div>{{end}}
     </div>
     <div class="acct-actions">
-      {{if and (not .Manual) (or (eq .Status "needs_reauth") (eq .Status "not_connected"))}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
+      {{if and (not .Manual) (or (eq .Status "needs_reauth") (eq .Status "not_connected") .Expiring)}}<button class="btn primary" data-reconnect-id="{{.ID}}" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
       {{if .CanUpload}}<a class="btn" href="/content#create">Create a post</a>{{end}}
       {{if not .Manual}}<button class="btn" data-sync="{{.ID}}">Sync</button>{{end}}
       <button class="btn ghost" data-disconnect="{{.ID}}" data-name="{{.Name}}">Disconnect</button>

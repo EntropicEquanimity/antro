@@ -49,6 +49,8 @@ type AppDef struct {
 	Label     string             `json:"label"` // "Google (YouTube)"
 	Platforms []string           `json:"platforms"`
 	Check     func([]byte) error `json:"-"`
+	// Find looks for the app's file where browsers save downloads; nil = no lookup.
+	Find func() (FoundFile, bool) `json:"-"`
 }
 
 // AccountView is an account as the API shows it.
@@ -76,6 +78,10 @@ func (d Deps) mountAccounts(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/accounts/{id}", d.deleteAccount)
 	mux.HandleFunc("GET /api/v1/platform-apps", d.listApps)
 	mux.HandleFunc("PUT /api/v1/platform-apps/{name}", d.putApp)
+	mux.HandleFunc("GET /api/v1/platform-apps/{name}/found", d.foundApp)
+	mux.HandleFunc("POST /api/v1/platform-apps/{name}/found", personOnly(d.useFoundApp))
+	mux.HandleFunc("GET /api/v1/prefs", d.getPrefs)
+	mux.HandleFunc("PUT /api/v1/prefs", personOnly(d.putPrefs))
 	mux.HandleFunc("GET /api/v1/usage", d.usage)
 	mux.HandleFunc("GET /oauth/{provider}/callback", d.oauthCallback)
 }
