@@ -33,7 +33,8 @@ type Deps struct {
 	Platforms *platform.Registry
 	Accounts  AccountsService
 	Brands    BrandsService
-	Uploads   UploadsService
+	Content   ContentService
+	Posts     PostsService
 	Quota     QuotaReporter
 	Apps      []AppDef
 	Location  *time.Location // antro's time zone, for local times in requests
@@ -56,6 +57,7 @@ func New(d Deps) http.Handler {
 	}
 	mux.HandleFunc("GET /api/v1/health", d.health)
 	d.mountAccounts(mux)
+	d.mountContent(mux)
 	d.mountSystem(mux)
 	d.mountMedia(mux)
 	d.mountUpdate(mux)

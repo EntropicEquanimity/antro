@@ -123,7 +123,7 @@ func (*YouTube) Capabilities() platform.Capabilities {
 			{Key: "made_for_kids", Label: "Made for kids", Kind: "bool", Required: true, Default: false},
 			{Key: "synthetic_media", Label: "Contains altered or synthetic content", Kind: "bool", Default: false},
 			{Key: "category_id", Label: "Category", Kind: "choice", Choices: []string{"20", "22", "24", "27", "28"}, Default: "20",
-				Help: "20 Gaming, 22 People & Blogs, 24 Entertainment, 27 Education, 28 Science & Technology"},
+				Labels: []string{"Gaming", "People & Blogs", "Entertainment", "Education", "Science & Technology"}},
 			{Key: "notify_subscribers", Label: "Notify subscribers", Kind: "bool", Default: true},
 			{Key: "shorts_hashtag", Label: "Add #Shorts to the description", Kind: "bool", Default: false},
 			{Key: "default_language", Label: "Language", Kind: "text", Default: "en"},
@@ -382,4 +382,9 @@ func num(s string) float64 {
 	var f float64
 	fmt.Sscan(s, &f)
 	return f
+}
+
+// Temporary reports whether retrying later may work (server errors and rate limits).
+func (e *APIError) Temporary() bool {
+	return e.Status >= 500 || e.Status == http.StatusTooManyRequests
 }

@@ -2,7 +2,7 @@
 
 Local command post for publishing to YouTube, Instagram and Facebook, with manual kits for X and TikTok. See [docs/SPEC.md](docs/SPEC.md).
 
-Status: M1 (YouTube) built: connect channels, resumable uploads, scheduled release with publishAt, quota tracking, channel stats. Next: M2 (content, posts, create flow).
+Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create wizard, Confirm, release worker) built. Next: M6 (agents, MCP, release rules).
 
 ## Prototype
 
@@ -84,7 +84,9 @@ Stopping is safe for scheduled videos: YouTube publishes them on its own. Upload
 | `internal/accounts` | Connecting accounts (generic OAuth flow), sealed tokens, sessions, stats sync |
 | `internal/platform/youtube` | YouTube module: channel info, resumable upload, publishAt scheduling, thumbnails, stats |
 | `internal/quota` | Per-platform daily quota buckets, checked before every API call |
-| `internal/uploads` | Background uploads with progress (M1 test uploads; M2 posts) |
+| `internal/content` | Content items and the media library (files are copied in; drag-and-drop files are moved in) |
+| `internal/posts` | Post lifecycle: drafts, Confirm, the release worker (uploads, retries, resume), cancel, retry, apply changes |
+| `internal/uploads` | Helpers for uploads: tidying pasted paths, resumable upload state |
 | `internal/id` | ULIDs |
 | `internal/app` | Composition root: the only place that picks implementations and wires them |
 | `internal/config` | Defaults + `config.toml` |
