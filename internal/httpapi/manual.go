@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/platform"
@@ -30,6 +31,7 @@ type KitView struct {
 func (d Deps) mountManual(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/manual", d.manualQueue)
 	mux.HandleFunc("GET /api/v1/posts/{id}/kit", d.postKit)
+	mux.HandleFunc("GET /api/v1/posts/{id}/kit/files/{n}", d.kitFile)
 	mux.HandleFunc("POST /api/v1/posts/{id}/posted", personOnly(d.markPosted))
 	mux.HandleFunc("POST /api/v1/posts/{id}/reopen", personOnly(d.reopenPost))
 	if _, ok := d.System.(Revealer); ok {
@@ -80,6 +82,23 @@ func (d Deps) postKit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, d.kitView(r, e))
+}
+
+// kitFile serves one file of a kit so the Manual queue can show a thumbnail.
+// Only files that belong to the post can be asked for (KitFilePath checks).
+func (d Deps) kitFile(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		WriteError(w, 400, "bad_request", "file number must be a number")
+		return
+	}
+	path, err := d.Posts.KitFilePath(r.Context(), r.PathValue("id"), n)
+	if err != nil {
+		d.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	http.ServeFile(w, r, path)
 }
 
 func (d Deps) markPosted(w http.ResponseWriter, r *http.Request) {
