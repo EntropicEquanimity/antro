@@ -96,6 +96,7 @@ func (d Deps) health(w http.ResponseWriter, r *http.Request) {
 		vaultName = d.Vault.Name()
 	}
 	WriteJSON(w, code, map[string]any{
+		"app":      "antro",
 		"status":   status,
 		"version":  d.Version,
 		"instance": d.Instance,

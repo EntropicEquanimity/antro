@@ -73,3 +73,14 @@ func TestRepos(t *testing.T) {
 		t.Fatal("credentials should cascade")
 	}
 }
+
+func TestTsIsFixedWidthAndSorts(t *testing.T) {
+	a := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	b := a.Add(500 * time.Millisecond)
+	if len(ts(a)) != len(ts(b)) || !(ts(a) < ts(b)) {
+		t.Fatalf("%q vs %q", ts(a), ts(b))
+	}
+	if got := parseTS(ts(b)); !got.Equal(b) {
+		t.Fatalf("round trip: %v", got)
+	}
+}

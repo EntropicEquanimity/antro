@@ -20,7 +20,8 @@ func (d *DB) Stats() store.StatsRepo                  { return stats{d.db} }
 func (d *DB) Activity() store.ActivityRepo            { return activity{d.db} }
 
 // Times are stored as RFC 3339 UTC text.
-func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// ts is fixed-width (RFC3339Nano trims zeros), so stored text sorts like time.
+func ts(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
 
 func tsp(t *time.Time) any {
 	if t == nil {

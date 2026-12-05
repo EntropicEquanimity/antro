@@ -10,12 +10,15 @@
 package session
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +29,10 @@ const (
 	CookieName = "antro_session"
 	Header     = "X-Antro-Session"
 	codeTTL    = 60 * time.Second
+
+	// TokenTTL is how long a browser cookie works. It is renewed while the
+	// person keeps using the dashboard (see Renew).
+	TokenTTL = 12 * time.Hour
 )
 
 // File is where the secret lives.
@@ -75,8 +82,46 @@ func ReadKey(dataDir string) (string, error) {
 	return k, nil
 }
 
-// Key is the secret (for the cookie value).
+// Key is the secret. It goes in the CLI header only, never in a cookie.
 func (m *Manager) Key() string { return m.key }
+
+func (m *Manager) sign(payload string) string {
+	h := hmac.New(sha256.New, []byte(m.key))
+	h.Write([]byte("antro-cookie-v1|" + payload))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// NewToken makes a short-lived browser token: expiry, a random part and an
+// HMAC of both under the secret. It reveals nothing about the secret and
+// stops working at its expiry.
+func (m *Manager) NewToken() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	payload := strconv.FormatInt(m.now().Add(TokenTTL).Unix(), 10) + "." + hex.EncodeToString(b)
+	return payload + "." + m.sign(payload)
+}
+
+// CheckToken reports whether v is a genuine, unexpired token, and how long
+// it has left.
+func (m *Manager) CheckToken(v string) (bool, time.Duration) {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false, 0
+	}
+	payload := parts[0] + "." + parts[1]
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(m.sign(payload))) != 1 {
+		return false, 0
+	}
+	exp, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return false, 0
+	}
+	left := time.Unix(exp, 0).Sub(m.now())
+	return left > 0, left
+}
+
+// ShouldRenew reports whether a token with this much left should be replaced.
+func ShouldRenew(left time.Duration) bool { return left < TokenTTL/2 }
 
 // Valid reports whether v is the secret.
 func (m *Manager) Valid(v string) bool {
