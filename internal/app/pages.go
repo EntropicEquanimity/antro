@@ -32,7 +32,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 			if def.Name == meta.AppSecretName {
 				hint = MetaAppFile(a.Cfg)
 			}
-			p.Apps = append(p.Apps, web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: hint, Steps: g.steps(hint), Placeholder: g.placeholder})
+			p.Apps = append(p.Apps, web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: hint, Steps: g.steps(hint), Placeholder: g.placeholder, Fields: g.fields})
 			for _, pl := range def.Platforms {
 				ready[pl] = ok
 			}
@@ -116,6 +116,7 @@ func postsLabel(platform string) string {
 type appGuide struct {
 	steps       func(fileHint string) []template.HTML
 	placeholder string
+	fields      []web.AppField
 }
 
 // appGuides are the one-time setup steps shown on the Accounts page, per
@@ -133,13 +134,17 @@ var appGuides = map[string]appGuide{
 		},
 	},
 	"meta-app": {
+		fields: []web.AppField{
+			{Key: "app_id", Label: "App ID", Hint: template.HTML(`The number at the top of your app's <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">dashboard</a> (App settings → Basic).`)},
+			{Key: "app_secret", Label: "App secret", Hint: template.HTML("On the same page: click Show next to App secret and copy it."), Secret: true},
+		},
 		placeholder: `{"app_id": "1234567890", "app_secret": "…"}`,
 		steps: func(f string) []template.HTML {
 			return []template.HTML{
 				`Each brand needs a <b>Facebook Page</b>, and each Instagram account must be a <b>Creator or Business</b> account <b>linked to that Page</b> (Instagram → Edit profile → Page).`,
 				`At <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">developers.facebook.com</a> create an app (type <b>Business</b>). Add the use cases <b>Manage messaging and content on Instagram</b> (choose <i>API setup with Facebook Login</i>) and <b>Manage everything on your Page</b>, and add all their permissions.`,
-				`Under <b>Facebook Login → Settings</b> add <code>http://127.0.0.1:7373/oauth/meta/callback</code> as a valid OAuth redirect URI. Keep the app in <b>Development</b> mode; you are its admin, so no App Review is needed for your own accounts.`,
-				template.HTML(`Copy <b>App ID</b> and <b>App secret</b> (App settings → Basic) into JSON as shown below. Either save it as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro, or paste it here.`),
+				`Under <b>Facebook Login → Settings</b> add <code>http://localhost:7373/oauth/meta/callback</code> as a valid OAuth redirect URI (it must say <b>localhost</b>: Meta refuses <code>127.0.0.1</code> and any other plain-http address). Keep the app in <b>Development</b> mode; you are its admin, so no App Review is needed for your own accounts.`,
+				template.HTML(`Copy <b>App ID</b> and <b>App secret</b> (App settings → Basic) into the two boxes below. (Advanced: you can also save JSON as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro.)`),
 				`Press <b>Connect</b> on a brand. In Meta's window pick <b>only that brand's Page and Instagram account</b>. One sign-in connects both. Full guide: <code>docs/meta-setup.md</code>.`,
 			}
 		},

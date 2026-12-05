@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -83,7 +84,26 @@ func New(o Options) *Service {
 
 // RedirectURL is the OAuth callback for provider.
 func (s *Service) RedirectURL(provider string) string {
-	return strings.TrimRight(s.o.BaseURL, "/") + "/oauth/" + provider + "/callback"
+	return s.redirectURL(provider, "")
+}
+
+// redirectHostOverrider is implemented by connectors whose platform only
+// accepts a particular host name in the redirect (Meta accepts http only for
+// "localhost", not 127.0.0.1).
+type redirectHostOverrider interface{ RedirectHost() string }
+
+func (s *Service) redirectURL(provider, host string) string {
+	base := strings.TrimRight(s.o.BaseURL, "/")
+	if host != "" {
+		if u, err := url.Parse(base); err == nil {
+			u.Host = host + ":" + u.Port()
+			if u.Port() == "" {
+				u.Host = host
+			}
+			base = u.String()
+		}
+	}
+	return base + "/oauth/" + provider + "/callback"
 }
 
 func (s *Service) connector(platformID string) (platform.OAuthConnector, error) {
@@ -119,7 +139,11 @@ func (s *Service) StartConnect(ctx context.Context, platformID, brandID string) 
 	if err != nil {
 		return "", err
 	}
-	cfg.RedirectURL = s.RedirectURL(c.Provider())
+	host := ""
+	if o, ok := c.(redirectHostOverrider); ok {
+		host = o.RedirectHost()
+	}
+	cfg.RedirectURL = s.redirectURL(c.Provider(), host)
 	state := randomToken()
 	verifier := oauth2.GenerateVerifier()
 	s.mu.Lock()
