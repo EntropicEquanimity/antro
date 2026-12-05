@@ -24,7 +24,8 @@ Instagram publishing goes through the Page the Instagram account is linked to, s
    - **Manage everything on your Page** (gives `pages_manage_posts` and friends).
    - If **Facebook Login** shows up as its own product or use case, add it too.
 3. Make sure these permissions are on the app: `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `pages_read_user_content`, `read_insights`, `business_management`.
-4. In **Facebook Login → Settings**, add this **Valid OAuth Redirect URI**: `http://localhost:7373/oauth/meta/callback`. It must say `localhost`: Meta's "Enforce HTTPS" refuses plain `http` redirects except for the host name `localhost` (Development-mode apps only), and `127.0.0.1` gives "Facebook has detected that antro isn't using a secure connection". Leave **Enforce HTTPS** on. You can keep using antro at `http://127.0.0.1:7373`; antro handles the hop to `localhost` itself.
+4. In **Facebook Login → Settings**, do **not** add a redirect address for antro. While the app is in **Development** mode Meta allows `http://localhost` automatically (its dashboard even refuses to add it: "automatically allowed while in development mode only"). Remove any `127.0.0.1` entry you added: Meta's "Enforce HTTPS" rejects plain `http` for it, which shows "Facebook has detected that antro isn't using a secure connection". Leave **Enforce HTTPS** on. antro sends Meta the `http://localhost:7373/oauth/meta/callback` address itself and returns you to `http://127.0.0.1:7373` afterwards.
+   - **Keep the app in Development mode.** Once it is switched to **Live**, `localhost` is no longer allowed and sign-in would need an HTTPS redirect (a hosted HTTPS relay page forwarding the code to the local antro; not built). Your own accounts do not need Live mode.
 5. Keep the app in **Development** mode. You are its admin, so you can publish to your own accounts without App Review. (Publishing the app is only needed to serve other people's accounts.)
 
 ## 4. Give antro the app's ID and secret
@@ -63,7 +64,7 @@ Instagram can only fetch images from a public address, so antro places each caro
 These come from Meta's documentation and could not be tested without your accounts, so confirm them with a throwaway post on each account:
 
 1. Development mode allows publishing to your own accounts without App Review.
-2. Meta accepts `http://localhost:7373/...` as the redirect address for a Development-mode app (confirmed in Meta's Enforce HTTPS notice; the dialog itself not yet run live).
+2. Meta accepts the automatic `http://localhost` redirect for a Development-mode app (per Meta's Enforce HTTPS notice and its dashboard message; sign-in not yet run live).
 3. A Facebook Reel can be scheduled (`video_state=SCHEDULED`). If Facebook refuses, post Reels without a release time.
 4. The unpublished-photo route for Instagram images works (carousel test).
 5. The Graph API version in use (`v23.0`) is still supported.
