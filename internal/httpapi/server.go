@@ -46,6 +46,8 @@ type Deps struct {
 	Rules     RulesService     // release rules and guardrails; nil leaves them out
 	Briefs    BriefsService    // briefs; nil leaves them out
 	Analytics AnalyticsService // analytics; nil leaves them out
+	Notices   NoticesService   // bell and notification settings; nil leaves them out
+	Backups   BackupService    // database copies; nil leaves them out
 	Session   *session.Manager // nil = a request without a token is trusted as the person
 }
 
@@ -72,6 +74,7 @@ func New(d Deps) http.Handler {
 	d.mountUpdate(mux)
 	d.mountAgents(mux)
 	d.mountSession(mux)
+	d.mountCare(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
