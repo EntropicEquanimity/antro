@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     env:
       RELEASES_REPO: ${{ vars.RELEASES_REPO || 'EntropicEquanimity/antro-releases' }}
@@ -68,13 +68,58 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: go run ./tools/sign dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  # The one file non-technical people download: antro.exe in a Windows setup program.
+  installer:
+    needs: build
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: choco install innosetup -y --no-progress
+      - run: ./tools/installer/build-installer.ps1 -Exe dist/antro.exe -Version "$env:TAG" -Out installer
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: installer
+          retention-days: 7
+
+  publish:
+    needs: [build, installer]
+    runs-on: ubuntu-latest
+    env:
+      RELEASES_REPO: ${{ vars.RELEASES_REPO || 'EntropicEquanimity/antro-releases' }}
+      TAG: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      # The setup exe is listed first, and the notes start with plain "how to install" steps.
       - name: Publish here (private)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig --verify-tag --generate-notes $pre
+          gh release create "$TAG" dist/AntroSetup.exe dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --verify-tag --notes-file tools/installer/RELEASE-HEADER.md --generate-notes $pre
           gh release view "$TAG" --json body --jq .body > dist/notes.md
       - name: Publish to the public releases repo
         env:
@@ -88,5 +133,10 @@ jobs:
           # The releases repo is shared by antro and its offshoots, so tags
           # carry the app: v0.2.0 here becomes antro-v0.2.0 there, and no app
           # claims the repo's "Latest" badge.
-          gh release create "antro-$TAG" dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
+          gh release create "antro-$TAG" dist/AntroSetup.exe dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
             --repo "$RELEASES_REPO" --title "antro $TAG" --notes-file dist/public-notes.md --latest=false $pre
+          # Keep the releases repo's front page (plain-language guide for both apps) in step.
+          sha=$(gh api "repos/$RELEASES_REPO/contents/README.md" -q .sha 2>/dev/null || true)
+          gh api -X PUT "repos/$RELEASES_REPO/contents/README.md" -f message="Update README" \
+            -f content="$(base64 -w0 docs/releases-README.md)" ${sha:+-f sha="$sha"} >/dev/null \
+            || echo "::warning::could not update the releases README"
