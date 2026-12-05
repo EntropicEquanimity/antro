@@ -353,6 +353,8 @@ Values marked **(verify)** come from current docs but must be checked against th
 - **Limits:** 100 API-published posts per rolling 24 h per account **(verify; older docs say 50)**. antro reads `content_publishing_limit` before publishing.
 - **Stats:** followers, media count; per-post reach, likes, comments, saves, shares, plays.
 
+**As built in M3 (2026-12-05):** package `internal/platform/instagram`, sharing the sign-in in `internal/platform/meta`. Every standalone video is a Reel (`media_type=REELS`; a 16:9 "long" video is published as a Reel with a warning); carousel children may be images or videos; one slide posts as a single image or Reel. Images are JPEG only (blocking problem otherwise). Images go through the Page photo route (Q4 option a): unpublished photo on the linked Page, its `images[0].source` as `image_url`, deleted after the container finishes. A post with a release time is *prepared* 30 minutes ahead (`AppPublisher.PrepareLead`) and moves to QUEUED_APP; at release antro calls `media_publish`. A release more than 15 minutes overdue becomes MISSED (Q3: wait for the person; "Publish now" clears the time). An interrupted PUBLISHING post goes to FAILED, never retried by itself, so it can't post twice. Editing a prepared post is not possible (cancel and recreate). Collaborators, location, cover offset and the AI label are optional fields. Stats: followers and media count, per-post likes, comments, views.
+
 ### 7.3 Facebook Page (auto)
 
 - **API:** Graph API, Page access token derived from the same Meta app and sign-in as Instagram.
@@ -377,6 +379,10 @@ Values marked **(verify)** come from current docs but must be checked against th
 
 - Same kit pattern: caption (≤2200), hashtags, the video file, "Open TikTok upload" (`https://www.tiktok.com/upload`), and a checklist covering settings TikTok asks for (who can view, comments, duet/stitch, AI-generated content label, disclose branded content).
 - Mark as posted with optional link. Stats manual or none.
+
+**As built in M3:** package `internal/platform/facebook`. Page videos use the chunked start/transfer/finish upload on `graph-video.facebook.com` (resumable by saved offset); Reels use `video_reels` start, bytes to the returned upload URL, finish with `video_state=PUBLISHED` or `SCHEDULED` **(verify live)**; photo posts use `published=false` photos plus `attached_media` on `/feed`. Scheduling is platform-held with a 10 minute to 180 day window checked in validation. Cancelling a scheduled post **deletes** it from the Page (`Capabilities.CancelDeletes`), and the cancel dialog says so. Reels count against a 30 per UTC day bucket (approximation of Meta's rolling 24 h). Token health: a Graph error 190 marks the account "Needs reconnect" through the normal 6-hourly stats sync; the daily `debug_token` check is not built yet.
+
+**Sign-in as built:** `meta.Core` implements `platform.GrantConnector`: the browser sign-in returns a short-lived user token, antro exchanges it for a long-lived one, lists `me/accounts` with each Page's token and linked Instagram account, and stores one non-refreshing token per account (`TokenType` "OAuth", accepted by Graph and rupload). One sign-in therefore creates the Facebook Page and Instagram accounts together, in the brand the person pressed Connect on; the person picks only that brand's Page in Meta's dialog. The setup guide is `docs/meta-setup.md`.
 
 ### 7.6 Format matrix
 
@@ -668,7 +674,7 @@ Update state (pending step, rollback step, skipped version, history) lives in `u
 | M1 | YouTube module: connect both channels, upload private, schedule with publishAt, stats; verify quota cost. Plus desktop shortcut and start at sign-in. | A scheduled video goes public with the PC off. (Built; waiting on the person's Google setup to prove it live.) |
 | U1 | Self-update (§15.1): release workflow, `internal/update`, Settings → Updates, token in vault, rollback | Pushing a `v*` tag updates antro on the PC by itself (or after "Install now"), and `antro rollback` restores the previous build. |
 | M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. (Built 2026-12-05; replaces the M1 test upload.) |
-| M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
+| M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. (Built 2026-12-05; the verify items in `docs/meta-setup.md` still need a live run.) |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
 | M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. (Built 2026-12-05; see §12.1.) |
@@ -688,7 +694,7 @@ Update state (pending step, rollback step, skipped version, history) lives in `u
 | Q1 | Are both Instagram accounts already Creator or Business accounts? | Switch both to Creator (free, reversible) if not. |
 | Q2 | Default port 7373 and data in `%APPDATA%\antro`. OK? | Yes. |
 | Q3 | Missed app-held release (PC was off): publish late automatically, or wait for you? | Wait for you (as specced in §5.2). |
-| Q4 | Instagram **image** posts and image carousels need a public image URL (Meta does not accept image bytes directly). Options: (a) briefly host images through the Facebook Page (upload unpublished photo, use its URL), (b) a free Cloudflare R2 bucket / tunnel, (c) video-only carousels for v1. | (a), no extra service; verify in M3, fall back to (b). |
+| Q4 | **Decided for M3 (recommendation a), verify live:** Instagram **image** posts and image carousels need a public image URL (Meta does not accept image bytes directly). Options: (a) briefly host images through the Facebook Page (upload unpublished photo, use its URL), (b) a free Cloudflare R2 bucket / tunnel, (c) video-only carousels for v1. | (a), no extra service; verify in M3, fall back to (b). |
 | Q5 | Should antro add `#Shorts` to YouTube Short descriptions? | No; YouTube detects Shorts by format. |
 | Q6 | Agent media folders: allow the Videos folder and `D:\`? | Yes, editable later. |
 | Q7 | Default upload concurrency (1 per platform, 2 total). OK on your connection? | Yes. |

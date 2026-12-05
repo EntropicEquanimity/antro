@@ -54,13 +54,15 @@
   // dropZone wires a .drop element: drag and drop or "choose a file". The
   // browser never reveals a dropped file's path, so the file is copied into
   // antro's media folder and onDone gets the copy's path.
-  function dropZone(zone, { accept, onStart, onDone, onError }) {
+  function dropZone(zone, { accept, multiple, onStart, onDone, onError }) {
     const status = $('.drop-status', zone), bar = $('.bar', zone), fill = $('.bar i', zone);
     let picker = $('input[type=file]', zone);
-    if (!picker) { picker = el('input', { type: 'file', accept, hidden: true }); zone.append(picker); }
+    if (!picker) { picker = el('input', { type: 'file', accept, hidden: true, multiple: !!multiple }); zone.append(picker); }
     const ok = f => accept.split(',').some(a => a.endsWith('/*') ? f.type.startsWith(a.slice(0, -1)) : f.type === a);
-    function send(file) {
-      if (!ok(file)) { status.className = 'drop-status small err'; status.textContent = file.name + ' is not the right kind of file.'; return; }
+    let chain = Promise.resolve(); // several files go one after the other
+    const queue = files => files.forEach(f => { chain = chain.then(() => new Promise(done => send(f, done))); });
+    function send(file, next = () => { }) {
+      if (!ok(file)) { status.className = 'drop-status small err'; status.textContent = file.name + ' is not the right kind of file.'; next(); return; }
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/v1/media?name=' + encodeURIComponent(file.name));
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -71,6 +73,7 @@
       xhr.upload.onprogress = e => { if (e.lengthComputable && fill) fill.style.width = Math.floor(e.loaded * 100 / e.total) + '%'; };
       xhr.onloadend = () => {
         if (bar) bar.classList.add('hidden');
+        next();
         let data = {}; try { data = JSON.parse(xhr.responseText); } catch (_) { }
         if (xhr.status === 201) {
           status.textContent = '✓ ' + file.name + ' (' + sizeMB(file.size) + ')';
@@ -86,10 +89,10 @@
     }
     const pick = $('[data-pick]', zone);
     if (pick) pick.addEventListener('click', e => { e.preventDefault(); picker.click(); });
-    picker.addEventListener('change', () => { if (picker.files[0]) send(picker.files[0]); picker.value = ''; });
+    picker.addEventListener('change', () => { queue([...picker.files].slice(0, multiple ? 10 : 1)); picker.value = ''; });
     ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(t => zone.addEventListener(t, () => zone.classList.remove('over')));
-    zone.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) send(f); });
+    zone.addEventListener('drop', e => { e.preventDefault(); queue([...e.dataTransfer.files].slice(0, multiple ? 10 : 1)); });
   }
 
   // Inline styles are blocked by the page's CSP, so apply them here.

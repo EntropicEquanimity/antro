@@ -6,6 +6,15 @@
 
 <div class="detail" id="detail" data-item="{{.Item.ID}}"{{if .Working}} data-working="1"{{end}}>
 <section class="card item-card">
+  {{if eq .Item.Kind "carousel"}}
+  <ol class="slides">
+    {{range .Slides}}<li><img class="thumb" src="{{.URL}}" alt=""> <span class="small muted">{{.Filename}} · {{mb .Bytes}}</span> {{if not $.KindLocked}}<button class="link" data-drop-slide="{{.ID}}">Remove</button>{{end}}</li>{{else}}<li class="muted">No slides yet</li>{{end}}
+  </ol>
+  <div class="drop small-drop" data-role="carousel_slide" data-accept="image/jpeg,image/png,video/*">
+    <b>Add a slide</b> <span class="muted">(JPG image or clip, up to 10) or <button type="button" class="link" data-pick>choose a file</button></span>
+    <div class="drop-status small muted"></div><div class="bar hidden"><i></i></div>
+  </div>
+  {{else}}
   {{if .Main}}
   <video class="preview" controls preload="metadata" src="{{.Main.URL}}"{{if .Thumb}} poster="{{.Thumb.URL}}"{{end}}></video>
   <div class="small muted">{{.Main.Filename}} · {{mb .Main.Bytes}}{{if .Main.Width}} · {{.Main.Width}}×{{.Main.Height}}{{end}}{{if .Main.DurationMS}} · {{dur .Main.DurationMS}}{{end}}</div>
@@ -23,12 +32,14 @@
       <div class="drop-status small muted"></div><div class="bar hidden"><i></i></div>
     </div>
   </div>
+  {{end}}
 
   <form id="item-form">
     <div class="row">
       <label class="grow">Kind<select name="kind"{{if .KindLocked}} disabled title="The kind can't change once a post has been confirmed"{{end}}>
         <option value="long"{{if eq .Item.Kind "long"}} selected{{end}}>Video</option>
         <option value="short"{{if eq .Item.Kind "short"}} selected{{end}}>Short</option>
+        <option value="carousel"{{if eq .Item.Kind "carousel"}} selected{{end}}>Carousel</option>
       </select></label>
       <label class="grow">Brand<select name="brand_id"><option value="">No brand</option>{{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Item.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     </div>
@@ -87,9 +98,9 @@
 
     <div class="row post-actions">
       {{if .CanConfirm}}<button class="btn primary" data-act="confirm">Confirm</button>{{end}}
-      {{if .CanRetry}}<button class="btn primary" data-act="retry">Retry</button>{{end}}
+      {{if .CanRetry}}<button class="btn primary" data-act="retry">{{if eq .State "missed"}}Publish now{{else}}Retry{{end}}</button>{{end}}
       {{if .CanUnconfirm}}<button class="btn" data-act="unconfirm">Back to draft</button>{{end}}
-      {{if .CanCancel}}<button class="btn ghost" data-act="cancel" data-uploaded="{{if .PlatformPostID}}1{{end}}" data-platform="{{.PlatformName}}">Cancel{{if eq .State "uploading"}} upload{{else if eq .State "scheduled_platform"}} release{{end}}</button>{{end}}
+      {{if .CanCancel}}<button class="btn ghost" data-act="cancel" data-uploaded="{{if .PlatformPostID}}1{{end}}" data-platform="{{.PlatformName}}" data-note="{{.CancelNote}}">Cancel{{if eq .State "uploading"}} upload{{else if or (eq .State "scheduled_platform") (eq .State "queued_app")}} release{{end}}</button>{{end}}
       {{if .CanRemove}}<button class="btn ghost" data-act="remove">Remove</button>{{end}}
     </div>
 

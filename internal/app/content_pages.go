@@ -138,6 +138,7 @@ type PostCard struct {
 	ReleaseInput                    string // value for <input type=datetime-local>
 	TitleLimit, CaptionLimit        int
 	ProgressPct                     int
+	CancelNote                      string
 	Blocking                        bool
 }
 
@@ -154,6 +155,7 @@ type DetailPage struct {
 	KindLabel  string
 	Main       *httpapi.MediaView
 	Thumb      *httpapi.MediaView
+	Slides     []httpapi.MediaView
 	Brands     []store.Brand
 	Posts      []PostCard
 	Addable    []AccountOption
@@ -178,6 +180,8 @@ func (a *App) contentDetailPage(r *http.Request) (any, error) {
 			p.Main = m
 		case store.RoleThumbnail:
 			p.Thumb = m
+		case store.RoleSlide:
+			p.Slides = append(p.Slides, *m)
 		}
 	}
 	if p.Brands, err = a.Store.Brands().List(ctx); err != nil {
@@ -191,14 +195,14 @@ func (a *App) contentDetailPage(r *http.Request) (any, error) {
 		}
 		c := PostCard{PostView: pv, Editable: posts.Editable(pv.State), Uploaded: posts.Uploaded(pv.State), Live: pv.State == posts.Published,
 			CanConfirm: pv.State == posts.Draft && !platform.HasProblems(pv.Problems),
-			CanCancel:  posts.CanMove(pv.State, posts.Cancelled), CanRetry: pv.State == posts.Failed,
-			CanUnconfirm: pv.PlatformPostID == "" && (pv.State == posts.Confirmed || pv.State == posts.Failed),
+			CanCancel:  posts.CanMove(pv.State, posts.Cancelled), CanRetry: pv.State == posts.Failed || pv.State == posts.Missed,
+			CanUnconfirm: pv.PlatformPostID == "" && (pv.State == posts.Confirmed || pv.State == posts.Failed || pv.State == posts.Missed),
 			CanRemove:    pv.PlatformPostID == "" && (pv.State == posts.Draft || pv.State == posts.Cancelled || pv.State == posts.Failed),
 			Blocking:     platform.HasProblems(pv.Problems)}
 		if c.CanConfirm {
 			p.Drafts++
 		}
-		if pv.State == posts.Confirmed || pv.State == posts.Uploading {
+		if pv.State == posts.Confirmed || pv.State == posts.Uploading || pv.State == posts.QueuedApp || pv.State == posts.Publishing {
 			p.Working = true
 		}
 		if pv.Progress != nil && pv.Progress.Total > 0 {
@@ -209,6 +213,14 @@ func (a *App) contentDetailPage(r *http.Request) (any, error) {
 		}
 		if pl, ok := a.Platforms.Get(pv.Platform); ok {
 			caps := pl.Capabilities()
+			switch {
+			case caps.CancelDeletes:
+				c.CancelNote = "The scheduled post is deleted from " + caps.Name + "."
+			case caps.Hold == platform.HoldApp:
+				c.CancelNote = "Nothing has been published; the prepared post expires on " + caps.Name + "."
+			default:
+				c.CancelNote = "The video stays on " + caps.Name + " as private with no release time. antro never deletes a video."
+			}
 			c.TitleLimit, c.CaptionLimit = caps.TitleLimit, caps.CaptionLimit
 			for _, fs := range caps.Fields {
 				fi := FieldInput{FieldSpec: fs}

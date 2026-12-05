@@ -47,6 +47,10 @@ type Capabilities struct {
 	Hold         Hold
 	CaptionLimit int
 	TitleLimit   int // 0 = no title field
+	// CancelDeletes is true when cancelling an uploaded, scheduled post
+	// deletes it on the platform (Facebook); false when it is only set back
+	// to private (YouTube).
+	CancelDeletes bool
 	// Fields lists the per-post target fields this platform accepts. The UI and
 	// the API describe a post's form from it; see FieldSpec.
 	Fields []FieldSpec

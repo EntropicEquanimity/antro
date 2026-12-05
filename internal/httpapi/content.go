@@ -20,6 +20,7 @@ type ContentService interface {
 	Update(ctx context.Context, itemID string, p content.ItemPatch, actor string) (store.ContentItem, error)
 	Delete(ctx context.Context, itemID, actor string) error
 	AddMedia(ctx context.Context, itemID string, in content.MediaIn, actor string) (store.Media, error)
+	RemoveSlide(ctx context.Context, mediaID, actor string) (string, error)
 	Get(ctx context.Context, itemID string) (content.View, error)
 	List(ctx context.Context, f store.ContentFilter) ([]content.View, error)
 }
@@ -67,6 +68,7 @@ func (d Deps) mountContent(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/posts/{id}/events", d.postEvents)
 	mux.HandleFunc("POST /api/v1/posts/{id}/{action}", d.postAction) // cancel, retry, unconfirm, push: person only
 	mux.HandleFunc("GET /api/v1/media/{id}/file", d.mediaFile)
+	mux.HandleFunc("DELETE /api/v1/media/{id}", personOnly(d.dropSlide))
 }
 
 // ---- views
@@ -336,6 +338,14 @@ func (d Deps) deleteContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, map[string]any{"deleted": true})
+}
+
+func (d Deps) dropSlide(w http.ResponseWriter, r *http.Request) {
+	if _, err := d.Content.RemoveSlide(r.Context(), r.PathValue("id"), actorOf(r)); err != nil {
+		d.fail(w, err)
+		return
+	}
+	WriteJSON(w, 200, map[string]any{"done": true})
 }
 
 func (d Deps) addMedia(w http.ResponseWriter, r *http.Request) {
