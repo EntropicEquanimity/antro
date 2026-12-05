@@ -11,10 +11,27 @@
     {{range .Steps}}<li>{{.}}</li>{{end}}
   </ol>
   {{end}}
+  {{if .Fields}}
+  <form class="app-form app-fields{{if .Configured}} hidden{{end}}" id="replace-{{.Name}}" data-app="{{.Name}}" data-keys="{{range .Fields}}{{.Key}} {{end}}">
+    {{range .Fields}}
+    <label>{{.Label}}
+      <span class="row"><input name="{{.Key}}" class="grow" autocomplete="off" spellcheck="false" required{{if .Secret}} type="password"{{end}}>{{if .Secret}}<button class="btn ghost" type="button" data-reveal>Show</button>{{end}}</span>
+      <small class="muted">{{.Hint}}</small>
+    </label>
+    {{end}}
+    <div class="row"><button class="btn primary" type="submit">Save</button><span class="form-msg"></span></div>
+    <p class="small"><button class="link" type="button" data-toggle="json-{{.Name}}">Paste JSON instead</button></p>
+  </form>
+  <form class="app-form hidden" id="json-{{.Name}}" data-app="{{.Name}}">
+    <textarea name="json" rows="4" placeholder='{{.Placeholder}}' required></textarea>
+    <div class="row"><button class="btn primary" type="submit">Save</button><span class="form-msg"></span></div>
+  </form>
+  {{else}}
   <form class="app-form{{if .Configured}} hidden{{end}}" id="replace-{{.Name}}" data-app="{{.Name}}">
     <textarea name="json" rows="4" placeholder='{{.Placeholder}}' required></textarea>
     <div class="row"><button class="btn primary" type="submit">Save</button><span class="form-msg"></span></div>
   </form>
+  {{end}}
 </section>
 {{end}}
 
