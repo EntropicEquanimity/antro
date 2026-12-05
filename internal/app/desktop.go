@@ -33,22 +33,27 @@ func (a *App) Reveal(path string) error {
 	return cmd.Start()
 }
 
-// Notify raises a Windows toast ("Time to post on TikTok — Brand A"); clicking
-// it opens the dashboard page. On other systems it only logs. Failures are
-// logged, never fatal: the Manual queue shows the reminder anyway.
-func (a *App) Notify(n posts.Notice) {
-	a.Log.Info("notification", "title", n.Title, "body", n.Body)
+// Toast raises a Windows toast; clicking it opens the dashboard page at path.
+// On other systems it only logs. Failures are logged, never fatal: the bell
+// and the Manual queue show the notice anyway.
+func (a *App) Toast(title, body, path string) {
+	a.Log.Info("notification", "title", title, "body", body)
 	if runtime.GOOS != "windows" {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		cmd := launcher.Command(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", toastCommand(n.Title, n.Body, strings.TrimRight(a.URL(), "/")+n.Path))
+		cmd := launcher.Command(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", toastCommand(title, body, strings.TrimRight(a.URL(), "/")+path))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			a.Log.Warn("toast failed", "err", err, "output", string(out))
 		}
 	}()
+}
+
+// Notify is what posts calls when a manual post is due.
+func (a *App) Notify(n posts.Notice) {
+	a.Notices.Send(a.work, "manual_due", n.Title, n.Body, n.Path)
 }
 
 // toastScript shows a toast through the Windows runtime API. The texts and

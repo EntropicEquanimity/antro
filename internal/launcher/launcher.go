@@ -5,12 +5,16 @@
 package launcher
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/EntropicEquanimity/antro/internal/session"
 )
 
 // Name is used for the Run key value and the shortcut file name.
@@ -25,6 +29,43 @@ func Exe() (string, error) { return exePath, exeErr }
 
 // URL is the dashboard address for port.
 func URL(port int) string { return "http://127.0.0.1:" + strconv.Itoa(port) + "/" }
+
+var dataDir string
+
+// SetDataDir tells the launcher where antro's session secret is, so calls to
+// the running antro are made as the person (internal/session).
+func SetDataDir(dir string) { dataDir = dir }
+
+// Authorize marks req as made by the person, if the secret file exists.
+func Authorize(req *http.Request) {
+	if dataDir == "" {
+		return
+	}
+	if k, err := session.ReadKey(dataDir); err == nil {
+		req.Header.Set(session.Header, k)
+	}
+}
+
+// SignedInURL is the address to open the dashboard in a browser, signed in:
+// a one-time link that sets the session cookie. If antro can't make one it is
+// the plain address (the page then says how to sign in).
+func SignedInURL(port int) string {
+	req, err := http.NewRequest(http.MethodPost, URL(port)+"api/v1/session/code", nil)
+	if err != nil {
+		return URL(port)
+	}
+	Authorize(req)
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return URL(port)
+	}
+	defer resp.Body.Close()
+	var out struct{ Path string }
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil || out.Path == "" {
+		return URL(port)
+	}
+	return strings.TrimRight(URL(port), "/") + out.Path
+}
 
 // Running reports whether an antro answers on port.
 func Running(port int) bool {
@@ -62,7 +103,7 @@ func Open(port int, serveArgs []string, openBrowser func(string)) error {
 	if err := Start(port, serveArgs); err != nil {
 		return err
 	}
-	openBrowser(URL(port))
+	openBrowser(SignedInURL(port))
 	return nil
 }
 
@@ -77,12 +118,16 @@ func Stop(port int) (bool, error) {
 		return false, nil
 	}
 	c := http.Client{Timeout: 5 * time.Second}
-	resp, err := c.Post(URL(port)+"api/v1/system/stop", "application/json", nil)
+	req, _ := http.NewRequest(http.MethodPost, URL(port)+"api/v1/system/stop", nil)
+	Authorize(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return true, err
 	}
 	resp.Body.Close()
 	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return true, errors.New("antro would not take the stop request from this account; run it as the Windows user that started antro")
 	case resp.StatusCode == http.StatusNotFound:
 		return true, errors.New("this copy of antro is too old to stop this way; end antro.exe in Task Manager once")
 	case resp.StatusCode != http.StatusAccepted:
