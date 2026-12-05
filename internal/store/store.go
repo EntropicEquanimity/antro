@@ -239,6 +239,7 @@ type Post struct {
 	SubmittedAt           *time.Time
 	AutoApproveAt         *time.Time
 	VetoNote, Rationale   string
+	RemindedAt            *time.Time // manual platforms: when the person was reminded to post
 }
 
 // PostFilter narrows a post list. Zero values match everything.

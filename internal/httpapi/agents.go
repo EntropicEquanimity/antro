@@ -192,6 +192,16 @@ func (d Deps) overview(w http.ResponseWriter, r *http.Request) {
 	out["awaiting_approval"] = count(posts.AwaitingApproval)
 	out["in_veto_window"] = count(posts.VetoWindow)
 	out["failed"] = count(posts.Failed)
+	out["manual_waiting"] = count(posts.AwaitingManual)
+	if l, err := d.Store.Posts().List(ctx, store.PostFilter{States: []string{posts.AwaitingManual}, Limit: 5000}); err == nil {
+		n, now := 0, d.Clock.Now()
+		for _, p := range l {
+			if posts.ManualDue(p, now) {
+				n++
+			}
+		}
+		out["manual_due"] = n
+	}
 	from := d.Clock.Now()
 	if l, err := d.Store.Posts().List(ctx, store.PostFilter{States: []string{posts.Confirmed, posts.Uploading, posts.ScheduledPlatform, posts.QueuedApp}, From: &from, Limit: 10}); err == nil {
 		up := make([]PostView, 0, len(l))

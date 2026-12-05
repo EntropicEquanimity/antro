@@ -7,7 +7,7 @@
 package posts
 
 // Post states (docs/SPEC.md §5.1). The agent states (awaiting_approval,
-// veto_window, vetoed) arrive with M6; app-held and manual states with M3/M4.
+// veto_window, vetoed) arrive with M6; app-held states with M3, manual states with M4.
 const (
 	Draft             = "draft"
 	AwaitingApproval  = "awaiting_approval"
@@ -50,11 +50,13 @@ var transitions = map[string][]string{
 	AwaitingApproval:  {Confirmed, Vetoed, Draft, Cancelled},
 	VetoWindow:        {Confirmed, Vetoed, Draft, AwaitingApproval, Cancelled},
 	Vetoed:            {Draft, AwaitingApproval, VetoWindow, Cancelled},
-	Confirmed:         {Uploading, Draft, Cancelled, Failed, Missed},
+	Confirmed:         {Uploading, AwaitingManual, Draft, Cancelled, Failed, Missed},
 	Uploading:         {ScheduledPlatform, QueuedApp, Published, Failed, Confirmed, Cancelled},
 	ScheduledPlatform: {Published, Cancelled, Failed},
 	QueuedApp:         {Publishing, Missed, Cancelled, Failed},
 	Publishing:        {Published, QueuedApp, Failed},
+	AwaitingManual:    {Logged, Draft, Cancelled},
+	Logged:            {AwaitingManual},
 	Missed:            {Confirmed, Draft, Cancelled},
 	Failed:            {Confirmed, Draft, Cancelled},
 	Cancelled:         {Draft},
@@ -94,7 +96,7 @@ var Labels = map[string]string{
 // keeps its state and veto timer (§5.3).
 func Editable(state string) bool {
 	switch state {
-	case Draft, Confirmed, Failed, Cancelled, AwaitingApproval, VetoWindow, Vetoed, Missed:
+	case Draft, Confirmed, Failed, Cancelled, AwaitingApproval, VetoWindow, Vetoed, Missed, AwaitingManual:
 		return true
 	}
 	return false

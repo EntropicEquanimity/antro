@@ -29,6 +29,7 @@ type BrandCard struct {
 	ID, Name, Color string
 	Accounts        []AccountCard
 	Connect         []ConnectLink
+	Manual          []ConnectLink // platforms added by typing the handle (X, TikTok)
 }
 
 // ConnectLink is a "Connect <platform>" button.
@@ -48,6 +49,7 @@ type AccountCard struct {
 	HasStats                  bool
 	LastSync                  *time.Time
 	CanUpload                 bool
+	Manual                    bool // posts are made by hand (X, TikTok)
 }
 
 // QuotaCard is one quota bucket.
