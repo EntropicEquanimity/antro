@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,6 +42,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/rules"
+	"github.com/EntropicEquanimity/antro/internal/session"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
 	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
@@ -66,6 +68,7 @@ type App struct {
 	Content   *content.Service
 	Updates   *update.Service
 	Handler   http.Handler
+	Session   *session.Manager // nil when server.trust_local_programs is on
 	logFile   io.Closer
 	work      context.Context // background work (uploads, sync); ends on shutdown
 	stopWork  context.CancelFunc
@@ -208,7 +211,13 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	if !cfg.Server.TrustLocalPrograms {
+		if a.Session, err = session.Load(cfg.Data.Dir); err != nil {
+			a.Close()
+			return nil, fmt.Errorf("session secret: %w", err)
+		}
+	}
+	a.Handler = httpapi.New(httpapi.Deps{Session: a.Session, Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Analytics: a.Analytics, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
@@ -227,6 +236,15 @@ func (a *App) status(ctx context.Context) []web.StatusItem {
 		{Label: "Data folder", Value: a.Cfg.Data.Dir},
 		{Label: "Platforms", Value: strconv.Itoa(len(a.Platforms.All())) + " registered"},
 	}
+}
+
+// SignedInURL is the dashboard address with a one-time sign-in for the
+// browser it opens in (the plain address when the secret is off).
+func (a *App) SignedInURL() string {
+	if a.Session == nil {
+		return a.URL()
+	}
+	return strings.TrimRight(a.URL(), "/") + "/session/enter?code=" + a.Session.NewCode()
 }
 
 // URL is the dashboard address.
