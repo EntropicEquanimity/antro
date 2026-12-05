@@ -1,0 +1,16 @@
+<div class="banner">{{if eq .Done .Total}}Everything here is set up. You can come back any time: this page checks antro's real state each time it opens.{{else}}<b>{{.Done}} of {{.Total}}</b> done. Each step turns green by itself once antro sees it is finished. Steps marked optional can wait or be skipped.{{end}}</div>
+<section class="card">
+  <ol class="guide">
+  {{range .Steps}}
+    <li class="{{if .Done}}done{{end}}">
+      <span class="mark">{{if .Done}}✓{{end}}</span>
+      <div class="body">
+        <h3>{{.Title}}{{if .Optional}} <span class="muted small">(optional)</span>{{end}}</h3>
+        <div class="muted">{{.Why}}</div>
+        {{if .How}}<details><summary class="small">How</summary><ol class="howto">{{range .How}}<li>{{.}}</li>{{end}}</ol></details>{{end}}
+        {{if and .Link (not .Done)}}<p><a class="btn small primary" href="{{.Link}}">{{.Text}}</a></p>{{else if .Link}}<p class="small"><a href="{{.Link}}">{{.Text}}</a></p>{{end}}
+      </div>
+    </li>
+  {{end}}
+  </ol>
+</section>

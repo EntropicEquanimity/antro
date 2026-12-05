@@ -225,7 +225,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
 		Notice: a.notice,
-		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
+		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage, "setup": a.setupPage,
 			"content": a.contentPage, "content-detail": a.contentDetailPage,
 			"approvals": noData, "manual": noData, "analytics": noData, "activity": noData, "briefs": noData, "agents": noData}})
 	if err != nil {
@@ -393,8 +393,17 @@ func (a *App) notice(ctx context.Context) (string, string) {
 	return "", ""
 }
 
+// settingsData is the Settings page: the update status (its fields are used
+// directly by the template) plus where things are on this PC.
+type settingsData struct {
+	update.Status
+	Zone, DataDir, MediaDir, BackupDir, Address string
+	SessionOn                                   bool
+}
+
 func (a *App) settingsPage(r *http.Request) (any, error) {
-	return a.Updates.Status(r.Context()), nil
+	return settingsData{Status: a.Updates.Status(r.Context()), Zone: a.Cfg.Location().String(), DataDir: a.Cfg.Data.Dir,
+		MediaDir: a.Cfg.Data.MediaDir, BackupDir: a.Backups.Dir, Address: strings.TrimRight(a.URL(), "/"), SessionOn: a.Session != nil}, nil
 }
 
 // noData is for pages the browser fills in from the API.
