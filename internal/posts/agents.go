@@ -286,7 +286,7 @@ func (s *Service) Feedback(ctx context.Context, agent string, limit int) ([]Feed
 	}
 	var out []Feedback
 	for _, p := range list {
-		if p.SubmittedBy == "" || agent != "" && p.SubmittedBy != agent {
+		if p.SubmittedBy == "" || agent != "" && strings.TrimPrefix(p.SubmittedBy, "agent:") != strings.TrimPrefix(agent, "agent:") {
 			continue
 		}
 		evs, err := s.o.Store.PostEvents().List(ctx, p.ID)

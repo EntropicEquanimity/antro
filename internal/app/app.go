@@ -20,7 +20,9 @@ import (
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/accounts"
+	"github.com/EntropicEquanimity/antro/internal/agents"
 	"github.com/EntropicEquanimity/antro/internal/brands"
+	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/config"
 	"github.com/EntropicEquanimity/antro/internal/content"
@@ -32,6 +34,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
+	"github.com/EntropicEquanimity/antro/internal/rules"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
 	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
@@ -52,6 +55,7 @@ type App struct {
 	Quota     *quota.Meter
 	Accounts  *accounts.Service
 	Posts     *posts.Service
+	Agents    *agents.Service
 	Content   *content.Service
 	Updates   *update.Service
 	Handler   http.Handler
@@ -126,8 +130,11 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		a.Log.Info("imported Google OAuth client from google-client.json")
 	}
 
-	a.Posts = posts.New(posts.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
-	a.Content = content.New(content.Options{Store: a.Store, Posts: a.Posts, MediaDir: cfg.Data.MediaDir, Clock: a.Clock, Bus: a.Bus, Log: a.Log,
+	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
+	a.Posts = posts.New(posts.Options{Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
+	ruleSvc.OnResume = func(ctx context.Context, d time.Duration) error { return a.Posts.ShiftVetoWindows(ctx, d) }
+	a.Agents = &agents.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
+	a.Content = content.New(content.Options{AgentRoots: cfg.Agents.MediaRoots, Store: a.Store, Posts: a.Posts, MediaDir: cfg.Data.MediaDir, Clock: a.Clock, Bus: a.Bus, Log: a.Log,
 		Probe: content.FFProbe(func(ctx context.Context, name string, args ...string) *exec.Cmd {
 			return launcher.Command(ctx, name, args...)
 		})})
@@ -159,7 +166,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		return nil, err
 	}
 	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
-		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
+		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
