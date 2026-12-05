@@ -52,7 +52,7 @@ bin\antro.exe            # serves http://127.0.0.1:7373 in this console and open
 bin\antro.exe version
 ```
 
-The app icon and version info are embedded through `cmd/antro/rsrc_windows_*.syso`. To change the icon, edit `winres/icon.png` (source art in `assets/antro.png`) and run `go run github.com/tc-hib/go-winres@latest make --in winres/winres.json --out cmd/antro/rsrc --arch amd64,arm64`.
+The app icon and version info are embedded through `cmd/antro/rsrc_windows_*.syso`. To change the icon, replace `assets/logo-source.png` (the one source logo), run `python tools/brand/make-icons.py` (needs Pillow; it regenerates the dashboard logo, favicon, `winres/icon.png`, `assets/antro.png` and the installer `.ico`), then run `go run github.com/tc-hib/go-winres@latest make --in winres/winres.json --out cmd/antro/rsrc --arch amd64,arm64`.
 
 Data lives in `%APPDATA%\antro` (database, logs). Settings can be overridden in `%APPDATA%\antro\config.toml`:
 
