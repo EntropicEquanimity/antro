@@ -410,6 +410,9 @@ func (s *Service) Disconnect(ctx context.Context, accountID string) error {
 
 // Sync refreshes an account's profile and stats.
 func (s *Service) Sync(ctx context.Context, accountID string) error {
+	if a, err := s.o.Store.Accounts().Get(ctx, accountID); err == nil && a.Mode == string(platform.Manual) {
+		return nil // nothing to read from: the person posts by hand
+	}
 	sess, a, err := s.Session(ctx, accountID)
 	if err != nil {
 		return err

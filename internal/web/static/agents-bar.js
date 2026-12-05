@@ -35,6 +35,13 @@
         b.textContent = waiting ? String(waiting) : '';
         b.hidden = !waiting;
       }
+      const mlink = $('.nav a[href="/manual"]');
+      if (mlink) {
+        const b = $('.ms', mlink) || mlink.appendChild(el('span.ms'));
+        const n = ov.manual_waiting || 0;
+        b.textContent = n ? String(n) : '';
+        b.hidden = !n;
+      }
       const home = $('#home-waiting');
       if (home) renderHome(home, ov, ag);
     } catch (_) { /* antro is restarting; try again */ }
@@ -49,6 +56,7 @@
       if (windowed) kids.push(el('p', el('b', windowed + (windowed === 1 ? ' post is' : ' posts are')), ' in a veto window and will release by themselves unless you veto them.'));
       kids.push(el('a.btn.primary.small', { href: '/approvals' }, 'Review'));
     }
+    if (ov.manual_due) kids.push(el('p', el('b', ov.manual_due + (ov.manual_due === 1 ? ' post is' : ' posts are')), ' ready for you to post by hand. ', el('a', { href: '/manual' }, 'Open the Manual queue')));
     if (ov.failed) kids.push(el('p.err', ov.failed + (ov.failed === 1 ? ' post failed' : ' posts failed') + '. ', el('a', { href: '/content' }, 'See Content')));
     if (ag.agents.length === 0) kids.push(el('p.muted.small', 'No agents are set up. Add one on the ', el('a', { href: '/agents' }, 'Agents'), ' page.'));
     box.replaceChildren(...kids);

@@ -38,9 +38,9 @@
       {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> {{.FollowerLabel}}</span>{{if .Views}}<span><b>{{num .Views}}</b> views</span>{{end}}<span><b>{{num .Posts}}</b> {{.PostsLabel}}</span></div>{{end}}
     </div>
     <div class="acct-actions">
-      {{if or (eq .Status "needs_reauth") (eq .Status "not_connected")}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
+      {{if and (not .Manual) (or (eq .Status "needs_reauth") (eq .Status "not_connected"))}}<button class="btn primary" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
       {{if .CanUpload}}<a class="btn" href="/content#create">Create a post</a>{{end}}
-      <button class="btn" data-sync="{{.ID}}">Sync</button>
+      {{if not .Manual}}<button class="btn" data-sync="{{.ID}}">Sync</button>{{end}}
       <button class="btn ghost" data-disconnect="{{.ID}}" data-name="{{.Name}}">Disconnect</button>
     </div>
   </div>
@@ -52,6 +52,12 @@
     <button class="btn primary" data-connect="{{.Platform}}" data-brand="{{$brand}}" {{if not .Ready}}disabled title="Set up the app in step 1 first"{{end}}>Connect {{.Label}}</button>
   {{end}}
   </div>
+  {{range .Manual}}
+  <form class="add-manual" data-platform="{{.Platform}}" data-brand="{{$brand}}">
+    <div class="row"><input name="handle" placeholder="{{.Label}} handle or profile link" required maxlength="200" class="grow"><button class="btn primary" type="submit">Add {{.Label}}</button></div>
+    <p class="form-msg small muted">{{.Label}} posts are made by you; antro prepares them and reminds you.</p>
+  </form>
+  {{end}}
 </section>
 {{end}}
 

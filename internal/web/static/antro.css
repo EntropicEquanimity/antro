@@ -183,3 +183,16 @@ td.indent { padding-left: 2rem; }
 #token-value, #token-config { background: rgba(0,0,0,.35); padding: .6rem .8rem; border-radius: 6px; overflow-x: auto; user-select: all; white-space: pre-wrap; word-break: break-all; }
 .dot.err { background: #e5534b; }
 .nav .ms[hidden] { display: none; }
+
+/* Manual queue (M4) */
+.chip.st-awaiting_manual{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+h2.section{font-size:15px;margin:18px 0 8px;color:var(--muted)}
+.manual textarea{margin:4px 0 8px}
+.manual .files{margin:4px 0 8px 18px;padding:0}
+.manual .checklist{list-style:none;margin:8px 0;padding:0}
+.manual .checklist li{margin:4px 0}
+.manual .post-log{margin-top:10px}
+.manual input[type=checkbox]{width:auto;margin-right:4px}
+.manual input[type=number]{width:90px}
+.manual-done{margin:6px 0}
+.add-manual{margin-top:8px}

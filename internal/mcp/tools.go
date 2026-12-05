@@ -107,6 +107,11 @@ var tools = []Tool{
 		func(ctx context.Context, s *Server, a map[string]any) (any, error) {
 			return s.call(ctx, "GET", "/posts", query(a, "state", "account", "from", "to"), nil)
 		}},
+	{"manual_queue", "Posts for X and TikTok that antro prepared and the person has not yet posted by hand (waiting), and the ones they logged recently (logged, with the link and any numbers they entered). Read-only: only the person marks a post as posted.",
+		obj(nil, map[string]any{}),
+		func(ctx context.Context, s *Server, a map[string]any) (any, error) {
+			return s.call(ctx, "GET", "/manual", nil, nil)
+		}},
 	{"create_draft", "Create a content item with media and one draft post per target account, in one call; nothing is kept if any part fails. The result lists each post's validation problems. Drafts are invisible to the public until you submit and the rules or the person approve.",
 		obj([]string{"kind", "title"}, map[string]any{
 			"kind": str("long | short | carousel"), "title": str("item title"), "description": str("item description or caption"),
