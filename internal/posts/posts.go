@@ -89,7 +89,7 @@ func refuse(code, format string, a ...any) error {
 
 // DraftFields is the editable part of a post.
 type DraftFields struct {
-	Rationale *string // an agent's reason for the post, shown to the person
+	Rationale *string        // an agent's reason for the post, shown to the person
 	Title     *string        // nil = unchanged; "" = use the item's title
 	Caption   *string        // nil = unchanged; "" = use the item's description
 	Settings  map[string]any // merged into the post's settings; a nil value removes a key

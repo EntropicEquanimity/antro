@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/EntropicEquanimity/antro/internal/agents"
+	"github.com/EntropicEquanimity/antro/internal/briefs"
+	"github.com/EntropicEquanimity/antro/internal/rules"
 	"io"
 	"net/http"
 	"net/url"
@@ -334,13 +337,30 @@ func (d Deps) parseTime(s string) (*time.Time, error) {
 func (d Deps) fail(w http.ResponseWriter, err error) {
 	var pe *posts.Error
 	var ce *content.Error
+	var ae *agents.Error
+	var be *briefs.Error
 	switch {
 	case errors.As(err, &pe):
+		status := 409
+		switch pe.Code {
+		case "person_required", "agents_off", "agents_paused", "agents_only":
+			status = 403
+		}
 		details := any(nil)
 		if len(pe.Problems) > 0 {
 			details = pe.Problems
 		}
-		WriteJSON(w, 409, map[string]any{"error": map[string]any{"code": pe.Code, "message": pe.Message, "details": details}})
+		WriteJSON(w, status, map[string]any{"error": map[string]any{"code": pe.Code, "message": pe.Message, "details": details}})
+	case errors.As(err, &ae):
+		WriteError(w, 409, ae.Code, ae.Message)
+	case errors.As(err, &be):
+		status := 409
+		if be.Code == "person_required" || be.Code == "agents_only" || be.Code == "not_yours" {
+			status = 403
+		}
+		WriteError(w, status, be.Code, be.Message)
+	case rules.IsError(err):
+		WriteError(w, 400, "bad_request", err.Error())
 	case errors.As(err, &ce):
 		WriteError(w, 409, ce.Code, ce.Message)
 	case errors.Is(err, store.ErrNotFound):

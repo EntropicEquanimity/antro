@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/content"
@@ -38,11 +39,13 @@ type PostsService interface {
 	Push(ctx context.Context, postID, actor string) (store.Post, error)
 	Events(ctx context.Context, postID string) ([]store.PostEvent, error)
 	Progress(postID string) (sent, total int64, ok bool)
+	Paused(ctx context.Context) bool
+	Submit(ctx context.Context, postID, rationale, actor string) (posts.SubmitResult, error)
+	Withdraw(ctx context.Context, postID, actor string) (store.Post, error)
+	Approve(ctx context.Context, postID, actor string) (store.Post, error)
+	Veto(ctx context.Context, postID, note, actor string) (store.Post, error)
+	Feedback(ctx context.Context, agent string, limit int) ([]posts.Feedback, error)
 }
-
-// The dashboard is the person. Agent tokens (M6) get their own actor and
-// are refused on the person-only endpoints marked below.
-const person = posts.ActorPerson
 
 func (d Deps) mountContent(mux *http.ServeMux) {
 	if d.Content == nil || d.Posts == nil {
@@ -112,6 +115,11 @@ type PostView struct {
 	Progress       *Progress          `json:"progress,omitempty"`
 	Problems       []platform.Problem `json:"problems,omitempty"`
 	Plan           string             `json:"plan,omitempty"`
+	SubmittedBy    string             `json:"submitted_by,omitempty"`
+	SubmittedAt    *time.Time         `json:"submitted_at,omitempty"`
+	AutoApproveAt  *time.Time         `json:"auto_approve_at,omitempty"`
+	Rationale      string             `json:"rationale,omitempty"`
+	VetoNote       string             `json:"veto_note,omitempty"`
 }
 
 // Progress is how far an upload is.
@@ -167,7 +175,8 @@ func postView(ctx context.Context, reg *platform.Registry, ps PostsService, a st
 		BrandID: a.BrandID, Platform: a.Platform, PlatformName: a.Platform, State: p.State, StateLabel: posts.Labels[p.State],
 		ScheduleMode: p.ScheduleMode, ReleaseAt: p.ReleaseAt, Title: p.Title, Caption: p.Caption, Settings: p.Settings,
 		PlatformPostID: p.PlatformPostID, Permalink: p.Permalink, RemoteState: p.RemoteState, Error: p.Error, Attempts: p.Attempts,
-		NextAttemptAt: p.NextAttemptAt, ConfirmedAt: p.ConfirmedAt, PublishedAt: p.PublishedAt, CreatedBy: p.CreatedBy, UpdatedAt: p.UpdatedAt}
+		NextAttemptAt: p.NextAttemptAt, ConfirmedAt: p.ConfirmedAt, PublishedAt: p.PublishedAt, CreatedBy: p.CreatedBy, UpdatedAt: p.UpdatedAt,
+		SubmittedBy: p.SubmittedBy, SubmittedAt: p.SubmittedAt, AutoApproveAt: p.AutoApproveAt, Rationale: p.Rationale, VetoNote: p.VetoNote}
 	if pl, ok := reg.Get(a.Platform); ok {
 		pv.PlatformName = pl.Capabilities().Name
 	}
@@ -277,7 +286,7 @@ func (d Deps) createContent(w http.ResponseWriter, r *http.Request) {
 		}
 		ni.Posts = append(ni.Posts, content.PostIn{AccountID: p.AccountID, Fields: f})
 	}
-	c, err := d.Content.Create(r.Context(), ni, person)
+	c, err := d.Content.Create(r.Context(), ni, actorOf(r))
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -313,7 +322,7 @@ func (d Deps) patchContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := d.Content.Update(r.Context(), r.PathValue("id"), content.ItemPatch{Kind: in.Kind, Title: in.Title, Description: in.Description,
-		Tags: in.Tags, BrandID: in.BrandID, Notes: in.Notes}, person)
+		Tags: in.Tags, BrandID: in.BrandID, Notes: in.Notes}, actorOf(r))
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -322,7 +331,7 @@ func (d Deps) patchContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) deleteContent(w http.ResponseWriter, r *http.Request) {
-	if err := d.Content.Delete(r.Context(), r.PathValue("id"), person); err != nil {
+	if err := d.Content.Delete(r.Context(), r.PathValue("id"), actorOf(r)); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -335,7 +344,7 @@ func (d Deps) addMedia(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "bad_request", err.Error())
 		return
 	}
-	if _, err := d.Content.AddMedia(r.Context(), r.PathValue("id"), in, person); err != nil {
+	if _, err := d.Content.AddMedia(r.Context(), r.PathValue("id"), in, actorOf(r)); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -356,7 +365,7 @@ func (d Deps) addPosts(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, 400, "bad_request", err.Error())
 			return
 		}
-		if _, err := d.Posts.Create(r.Context(), r.PathValue("id"), p.AccountID, f, person); err != nil {
+		if _, err := d.Posts.Create(r.Context(), r.PathValue("id"), p.AccountID, f, actorOf(r)); err != nil {
 			d.fail(w, err)
 			return
 		}
@@ -372,7 +381,7 @@ func (d Deps) confirm(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "bad_request", err.Error())
 		return
 	}
-	res, err := d.Posts.Confirm(r.Context(), r.PathValue("id"), in.PostIDs, person)
+	res, err := d.Posts.Confirm(r.Context(), r.PathValue("id"), in.PostIDs, actorOf(r))
 	if err != nil {
 		d.fail(w, err)
 		return
@@ -384,7 +393,7 @@ func (d Deps) listPosts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.PostFilter{ItemID: q.Get("item"), AccountID: q.Get("account"), Limit: 1000}
 	if s := q.Get("state"); s != "" {
-		f.States = []string{s}
+		f.States = strings.Split(s, ",")
 	}
 	var err error
 	for key, dst := range map[string]**time.Time{"from": &f.From, "to": &f.To} {
@@ -442,7 +451,7 @@ func (d Deps) patchPost(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "bad_request", err.Error())
 		return
 	}
-	if _, err := d.Posts.Update(r.Context(), r.PathValue("id"), f, person); err != nil {
+	if _, err := d.Posts.Update(r.Context(), r.PathValue("id"), f, actorOf(r)); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -450,7 +459,7 @@ func (d Deps) patchPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) deletePost(w http.ResponseWriter, r *http.Request) {
-	if err := d.Posts.Delete(r.Context(), r.PathValue("id"), person); err != nil {
+	if err := d.Posts.Delete(r.Context(), r.PathValue("id"), actorOf(r)); err != nil {
 		d.fail(w, err)
 		return
 	}
@@ -497,13 +506,13 @@ func (d Deps) postAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("action") {
 	case "cancel":
-		_, err = d.Posts.Cancel(ctx, id, person)
+		_, err = d.Posts.Cancel(ctx, id, actorOf(r))
 	case "retry":
-		_, err = d.Posts.Retry(ctx, id, person)
+		_, err = d.Posts.Retry(ctx, id, actorOf(r))
 	case "unconfirm":
-		_, err = d.Posts.Unconfirm(ctx, id, person)
+		_, err = d.Posts.Unconfirm(ctx, id, actorOf(r))
 	case "push":
-		_, err = d.Posts.Push(ctx, id, person)
+		_, err = d.Posts.Push(ctx, id, actorOf(r))
 	default:
 		WriteError(w, 404, "not_found", "no such action")
 		return
