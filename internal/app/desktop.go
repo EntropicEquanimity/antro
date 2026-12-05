@@ -44,7 +44,8 @@ func (a *App) Toast(title, body, path string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		cmd := launcher.Command(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", toastCommand(title, body, strings.TrimRight(a.URL(), "/")+path))
+		cmd := launcher.Command(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", toastCommand())
+		cmd.Env = toastEnv(os.Environ(), title, body, strings.TrimRight(a.URL(), "/")+path)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			a.Log.Warn("toast failed", "err", err, "output", string(out))
 		}
@@ -57,30 +58,46 @@ func (a *App) Notify(n posts.Notice) {
 }
 
 // toastScript shows a toast through the Windows runtime API. The texts and
-// the address are XML-escaped and single-quoted, so they can't change the script.
+// the address never become script text: they arrive in environment variables
+// and are set through the XML API, so no character in them can change the
+// script (PowerShell treats curly quotes like ' and would otherwise end a
+// quoted string).
 const toastScript = `
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 $x = New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml('<toast activationType="protocol" launch="%s"><visual><binding template="ToastGeneric"><text>%s</text><text>%s</text></binding></visual></toast>')
+$x.LoadXml('<toast activationType="protocol"><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>')
+$x.DocumentElement.SetAttribute('launch', $env:ANTRO_TOAST_LAUNCH)
+$t = $x.GetElementsByTagName('text')
+$t.Item(0).InnerText = $env:ANTRO_TOAST_TITLE
+$t.Item(1).InnerText = $env:ANTRO_TOAST_BODY
 $n = [Windows.UI.Notifications.ToastNotification]::new($x)
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($n)
 `
 
-// toastCommand returns the script as a PowerShell -EncodedCommand argument.
-func toastCommand(title, body, launch string) string {
-	esc := func(s string) string {
-		s = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;").Replace(s)
-		return strings.ReplaceAll(s, "'", "''") // the XML sits inside a PowerShell string
-	}
-	script := strings.NewReplacer("%s", "\x00").Replace(toastScript)
-	for _, v := range []string{esc(launch), esc(title), esc(body)} {
-		script = strings.Replace(script, "\x00", v, 1)
-	}
-	u := utf16.Encode([]rune(script))
+// toastCommand returns the fixed script as a PowerShell -EncodedCommand argument.
+func toastCommand() string {
+	u := utf16.Encode([]rune(toastScript))
 	b := make([]byte, 0, len(u)*2)
 	for _, c := range u {
 		b = append(b, byte(c), byte(c>>8))
 	}
 	return base64.StdEncoding.EncodeToString(b)
+}
+
+// toastEnv is the variables the script reads, added to base. Control
+// characters (NUL cuts an environment value short) are dropped.
+func toastEnv(base []string, title, body, launch string) []string {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r == '\n' || r == '\t' || r >= 0x20 && r != 0x7f {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	return append(base,
+		"ANTRO_TOAST_TITLE="+clean(title),
+		"ANTRO_TOAST_BODY="+clean(body),
+		"ANTRO_TOAST_LAUNCH="+clean(launch))
 }
