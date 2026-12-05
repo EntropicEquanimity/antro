@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/agents"
 	"github.com/EntropicEquanimity/antro/internal/analytics"
+	"github.com/EntropicEquanimity/antro/internal/backup"
 	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
@@ -31,6 +33,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/id"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
+	"github.com/EntropicEquanimity/antro/internal/notify"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/platform/facebook"
 	"github.com/EntropicEquanimity/antro/internal/platform/instagram"
@@ -41,6 +44,8 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/posts"
 	"github.com/EntropicEquanimity/antro/internal/quota"
 	"github.com/EntropicEquanimity/antro/internal/rules"
+	"github.com/EntropicEquanimity/antro/internal/session"
+	"github.com/EntropicEquanimity/antro/internal/store"
 	"github.com/EntropicEquanimity/antro/internal/store/sqlite"
 	"github.com/EntropicEquanimity/antro/internal/update"
 	"github.com/EntropicEquanimity/antro/internal/uploads"
@@ -65,7 +70,10 @@ type App struct {
 	Agents    *agents.Service
 	Content   *content.Service
 	Updates   *update.Service
+	Notices   *notify.Service
+	Backups   *backup.Service
 	Handler   http.Handler
+	Session   *session.Manager // nil when server.trust_local_programs is on
 	logFile   io.Closer
 	work      context.Context // background work (uploads, sync); ends on shutdown
 	stopWork  context.CancelFunc
@@ -168,6 +176,22 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		}
 	}
 
+	a.Notices = &notify.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location(), Toast: a.Toast,
+		Describe: func(ctx context.Context, p store.Post) (string, string) {
+			t, err := a.Posts.Target(ctx, p)
+			if err != nil {
+				return "", ""
+			}
+			who := t.Platform.Capabilities().Name
+			if b, err := a.Store.Brands().Get(ctx, t.Account.BrandID); err == nil {
+				who += " — " + b.Name
+			}
+			return who, t.Publish.Title
+		}}
+	a.Backups = &backup.Service{Dir: filepath.Join(cfg.Data.Dir, "backups"), Clock: a.Clock, Copy: a.Store.BackupTo, Log: a.Log,
+		OnFail: func(err error) {
+			a.Notices.Send(a.work, "backup_failed", "The daily backup failed", err.Error(), "/settings#backups")
+		}}
 	a.Analytics = analytics.New(analytics.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Log: a.Log})
 	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
 	a.Posts = posts.New(posts.Options{Notify: a.Notify, Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
@@ -201,14 +225,20 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
 		Notice: a.notice,
-		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
+		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage, "setup": a.setupPage,
 			"content": a.contentPage, "content-detail": a.contentDetailPage,
 			"approvals": noData, "manual": noData, "analytics": noData, "activity": noData, "briefs": noData, "agents": noData}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
-	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
+	if !cfg.Server.TrustLocalPrograms {
+		if a.Session, err = session.Load(cfg.Data.Dir); err != nil {
+			a.Close()
+			return nil, fmt.Errorf("session secret: %w", err)
+		}
+	}
+	a.Handler = httpapi.New(httpapi.Deps{Session: a.Session, Notices: a.Notices, Backups: a.Backups, Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
 		Platforms: a.Platforms, Accounts: a.Accounts, Analytics: a.Analytics, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
@@ -227,6 +257,15 @@ func (a *App) status(ctx context.Context) []web.StatusItem {
 		{Label: "Data folder", Value: a.Cfg.Data.Dir},
 		{Label: "Platforms", Value: strconv.Itoa(len(a.Platforms.All())) + " registered"},
 	}
+}
+
+// SignedInURL is the dashboard address with a one-time sign-in for the
+// browser it opens in (the plain address when the secret is off).
+func (a *App) SignedInURL() string {
+	if a.Session == nil {
+		return a.URL()
+	}
+	return strings.TrimRight(a.URL(), "/") + "/session/enter?code=" + a.Session.NewCode()
 }
 
 // URL is the dashboard address.
@@ -287,6 +326,11 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
 	go a.Analytics.RunSync(a.work, 6*time.Hour)
 	go a.Posts.Run(a.work)
+	stopWatch := a.Notices.Watch()
+	defer stopWatch()
+	go a.Notices.Run(a.work)
+	go a.Backups.Run(a.work)
+	_ = a.Store.Notices().Prune(a.work, a.Clock.Now().AddDate(0, -3, 0))
 	a.Updates.Started(a.work)
 	go a.Updates.Run(a.work)
 	if ready != nil {
@@ -349,8 +393,17 @@ func (a *App) notice(ctx context.Context) (string, string) {
 	return "", ""
 }
 
+// settingsData is the Settings page: the update status (its fields are used
+// directly by the template) plus where things are on this PC.
+type settingsData struct {
+	update.Status
+	Zone, DataDir, MediaDir, BackupDir, Address string
+	SessionOn                                   bool
+}
+
 func (a *App) settingsPage(r *http.Request) (any, error) {
-	return a.Updates.Status(r.Context()), nil
+	return settingsData{Status: a.Updates.Status(r.Context()), Zone: a.Cfg.Location().String(), DataDir: a.Cfg.Data.Dir,
+		MediaDir: a.Cfg.Data.MediaDir, BackupDir: a.Backups.Dir, Address: strings.TrimRight(a.URL(), "/"), SessionOn: a.Session != nil}, nil
 }
 
 // noData is for pages the browser fills in from the API.

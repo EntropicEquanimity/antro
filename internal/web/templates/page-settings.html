@@ -59,7 +59,37 @@
   {{end}}
 </section>
 
-<section class="card empty">
-  <p class="muted">Time zone, storage, notifications and backups arrive in <b>M7</b>.</p>
+<section class="card" id="notifications">
+  <h2>Notifications</h2>
+  <p class="muted small">Everything lands in the bell at the top. Tick what should also pop up as a Windows notification (antro must be running).</p>
+  <div class="checks" id="notify-toasts"><p class="muted">Loading…</p></div>
+  <div class="checks"><label><input type="checkbox" id="notify-digest"> <span>Send a summary at <b>9:00</b> ({{.Zone}}) of what releases today</span></label></div>
+  <div class="row"><button class="btn" id="notify-test" type="button">Send a test notification</button><span class="form-msg small" id="notify-msg"></span></div>
+</section>
+
+<section class="card" id="backups">
+  <h2>Backups</h2>
+  <p class="muted small">antro copies its database once a day to <code>{{.BackupDir}}</code> and keeps the newest 7. It also copies it before every update. Videos and images aren't in the copy: they stay in their own files.</p>
+  <ul class="backup-list" id="backup-list"><li class="muted">Loading…</li></ul>
+  <div class="row"><button class="btn" id="backup-now" type="button">Back up now</button><span class="form-msg small" id="backup-msg"></span></div>
+  <details><summary class="small">How to restore a copy</summary>
+    <ol class="howto">
+      <li>Close antro (top bar → Quit).</li>
+      <li>Open a terminal and run <code>antro restore</code> to use the newest copy, or <code>antro restore &lt;file name&gt;</code> for a specific one from the list above.</li>
+      <li>Start antro again. The copy that was replaced is kept next to it as <code>before-restore.db</code>.</li>
+    </ol>
+  </details>
+</section>
+
+<section class="card" id="general">
+  <h2>This PC</h2>
+  <dl class="kv">
+    <dt>Time zone</dt><dd>{{.Zone}} <span class="muted small">(change <code>time_zone</code> under <code>[general]</code> in config.toml, then restart)</span></dd>
+    <dt>Data folder</dt><dd>{{.DataDir}}</dd>
+    <dt>Media folder</dt><dd>{{.MediaDir}}</dd>
+    <dt>Address</dt><dd>{{.Address}}</dd>
+    <dt>Who may use antro</dt><dd>{{if .SessionOn}}Only this dashboard (signed in by its shortcut), the <code>antro</code> command, and agents with a token. Other programs on this PC are refused.{{else}}<span class="badge warn">Open</span> Any program on this PC is treated as you (<code>trust_local_programs</code> is on in config.toml).{{end}}</dd>
+  </dl>
+  <p class="small muted">If a browser says "Open antro from its shortcut", double-click the desktop shortcut or run <code>antro open</code>: it opens the dashboard signed in.</p>
 </section>
 <script src="/static/settings.js" defer></script>

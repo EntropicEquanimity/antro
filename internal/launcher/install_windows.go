@@ -35,6 +35,17 @@ func InstallStartup(serveArgs []string) error {
 	return k.SetStringValue(Name, fmt.Sprintf(`"%s" %s`, exe, quoteArgs(args)))
 }
 
+// StartupInstalled reports whether antro starts at sign-in.
+func StartupInstalled() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	_, _, err = k.GetStringValue(Name)
+	return err == nil
+}
+
 // UninstallStartup removes the Run key value.
 func UninstallStartup() error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
