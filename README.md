@@ -107,3 +107,7 @@ Stopping is safe for scheduled videos: YouTube publishes them on its own. Upload
 | `internal/platform` | Platform interface and registry; each platform becomes a subpackage |
 | `internal/httpapi` | Local-only HTTP API (`/api/v1`) |
 | `internal/web` | Embedded dashboard templates and styles |
+
+## License
+
+Copyright © 2026 Entropy. All rights reserved. Not licensed for commercial or public use and not open source; see [LICENSE](LICENSE). Third-party Go modules keep their own licences.

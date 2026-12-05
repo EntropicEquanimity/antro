@@ -1,0 +1,11 @@
+Copyright © 2026 Entropy. All rights reserved.
+
+This software and its source code are proprietary. No licence is granted to
+use, copy, modify, merge, publish, distribute, sublicense or sell it, in whole
+or in part. It is not licensed for commercial or public use, and it is not
+open source. Access to this private repository does not grant any rights.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED.
+
+Third-party Go modules (see go.mod) keep their own licences.

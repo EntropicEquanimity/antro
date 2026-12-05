@@ -36,7 +36,7 @@
     {{range .Pages}}<a href="{{if .Href}}{{.Href}}{{else}}/{{if ne .Slug "home"}}{{.Slug}}{{end}}{{end}}"{{if .Href}} target="_blank" rel="noopener"{{end}} class="{{if eq .Slug $.Page.Slug}}on{{end}}"><svg viewBox="0 0 24 24"><path d="{{.Icon}}"/></svg><span>{{.Title}}</span>{{if .Milestone}}<span class="ms">{{.Milestone}}</span>{{end}}</a>
     {{end}}
   </nav>
-  <div class="side-foot">Times shown in <b>{{.Zone}}</b><br>{{.Now}}</div>
+  <div class="side-foot">Times shown in <b>{{.Zone}}</b><br>{{.Now}}<br><span class="legal" style="display:block;margin-top:8px;font-size:11px;opacity:.8">© 2026 Entropy · All rights reserved · Not for commercial or public use</span></div>
 </aside>
 <main>
   <h1>{{.Page.Title}}</h1>
