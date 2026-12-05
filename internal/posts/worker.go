@@ -145,6 +145,19 @@ func (s *Service) appLead(ctx context.Context, p store.Post) (time.Duration, boo
 	return 30 * time.Minute, true
 }
 
+// holdOf returns how a post's platform releases it.
+func (s *Service) holdOf(ctx context.Context, p store.Post) platform.Hold {
+	a, err := s.o.Store.Accounts().Get(ctx, p.AccountID)
+	if err != nil {
+		return platform.HoldPlatform
+	}
+	pl, ok := s.o.Platforms.Get(a.Platform)
+	if !ok {
+		return platform.HoldPlatform
+	}
+	return pl.Capabilities().Hold
+}
+
 func (s *Service) due(ctx context.Context) ([]store.Post, error) {
 	list, err := s.o.Store.Posts().List(ctx, store.PostFilter{States: []string{Confirmed}})
 	if err != nil {
@@ -155,6 +168,9 @@ func (s *Service) due(ctx context.Context) ([]store.Post, error) {
 	for _, p := range list {
 		if p.NextAttemptAt != nil && p.NextAttemptAt.After(now) {
 			continue
+		}
+		if s.holdOf(ctx, p) == platform.HoldManual {
+			continue // kits are prepared by releaseManual, nothing is uploaded
 		}
 		if p.ReleaseAt != nil {
 			if lead, app := s.appLead(ctx, p); app && p.ReleaseAt.Sub(now) > lead {
@@ -173,6 +189,8 @@ func (w *worker) step(ctx context.Context) {
 	}
 	s.autoApprove(ctx)
 	w.markMissed(ctx)
+	s.releaseManual(ctx)
+	s.remind(ctx)
 	due, err := s.due(ctx)
 	if err != nil {
 		s.o.Log.Warn("release worker", "err", err)

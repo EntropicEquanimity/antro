@@ -46,6 +46,11 @@ type PostsService interface {
 	Approve(ctx context.Context, postID, actor string) (store.Post, error)
 	Veto(ctx context.Context, postID, note, actor string) (store.Post, error)
 	Feedback(ctx context.Context, agent string, limit int) ([]posts.Feedback, error)
+	Kit(ctx context.Context, postID string) (posts.ManualEntry, error)
+	ManualQueue(ctx context.Context, loggedLimit int) (waiting, logged []posts.ManualEntry, err error)
+	MarkPosted(ctx context.Context, postID string, in posts.LoggedPost, actor string) (store.Post, error)
+	Reopen(ctx context.Context, postID, actor string) (store.Post, error)
+	KitFilePath(ctx context.Context, postID string, i int) (string, error)
 }
 
 func (d Deps) mountContent(mux *http.ServeMux) {
@@ -66,6 +71,7 @@ func (d Deps) mountContent(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/posts/{id}", d.deletePost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/validate", d.validatePost)
 	mux.HandleFunc("GET /api/v1/posts/{id}/events", d.postEvents)
+	d.mountManual(mux)
 	mux.HandleFunc("POST /api/v1/posts/{id}/{action}", d.postAction) // cancel, retry, unconfirm, push: person only
 	mux.HandleFunc("GET /api/v1/media/{id}/file", d.mediaFile)
 	mux.HandleFunc("DELETE /api/v1/media/{id}", personOnly(d.dropSlide))

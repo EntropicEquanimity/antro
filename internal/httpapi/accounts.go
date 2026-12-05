@@ -26,6 +26,7 @@ type AccountsService interface {
 	FinishConnect(ctx context.Context, state, code string) ([]store.Account, error)
 	Sync(ctx context.Context, accountID string) error
 	Disconnect(ctx context.Context, accountID string) error
+	AddManual(ctx context.Context, platformID, brandID, handle, displayName string) (store.Account, error)
 	SetAppSecret(ctx context.Context, name string, raw []byte, check func([]byte) error) error
 	HasAppSecret(ctx context.Context, name string) bool
 }
@@ -69,6 +70,7 @@ func (d Deps) mountAccounts(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/accounts", d.listAccounts)
 	mux.HandleFunc("GET /api/v1/accounts/{id}", d.getAccount)
 	mux.HandleFunc("POST /api/v1/accounts/connect", d.connectAccount)
+	mux.HandleFunc("POST /api/v1/accounts/manual", personOnly(d.addManualAccount)) // X, TikTok
 	mux.HandleFunc("POST /api/v1/accounts/{id}/sync", d.syncAccount)
 	mux.HandleFunc("DELETE /api/v1/accounts/{id}", d.deleteAccount)
 	mux.HandleFunc("GET /api/v1/platform-apps", d.listApps)

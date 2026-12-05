@@ -290,6 +290,70 @@ func (r stats) Latest(ctx context.Context, accountID, remoteID string) (map[stri
 	return out, rows.Err()
 }
 
+func (r stats) Series(ctx context.Context, accountID, remoteID, metric string, from, to time.Time) ([]store.StatPoint, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT at, value FROM stat_snapshot WHERE account_id=? AND remote_id=? AND metric=? AND at>=? AND at<=? ORDER BY at, id`,
+		accountID, remoteID, metric, ts(from), ts(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.StatPoint
+	for rows.Next() {
+		p := store.StatPoint{AccountID: accountID, RemoteID: remoteID, Metric: metric}
+		var at string
+		if err := rows.Scan(&at, &p.Value); err != nil {
+			return nil, err
+		}
+		p.At = parseTS(at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r stats) LatestByRemote(ctx context.Context, accountID string) (map[string]map[string]store.StatPoint, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT s.remote_id, s.metric, s.at, s.value FROM stat_snapshot s
+		JOIN (SELECT remote_id, metric, MAX(at) AS at FROM stat_snapshot WHERE account_id=? AND remote_id<>'' GROUP BY remote_id, metric) m
+		  ON s.remote_id = m.remote_id AND s.metric = m.metric AND s.at = m.at
+		WHERE s.account_id=?`, accountID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]store.StatPoint{}
+	for rows.Next() {
+		p := store.StatPoint{AccountID: accountID}
+		var at string
+		if err := rows.Scan(&p.RemoteID, &p.Metric, &at, &p.Value); err != nil {
+			return nil, err
+		}
+		p.At = parseTS(at)
+		if out[p.RemoteID] == nil {
+			out[p.RemoteID] = map[string]store.StatPoint{}
+		}
+		out[p.RemoteID][p.Metric] = p
+	}
+	return out, rows.Err()
+}
+
+func (r stats) Replace(ctx context.Context, accountID, metric string, from, to time.Time, pts []store.StatPoint) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM stat_snapshot WHERE account_id=? AND remote_id='' AND metric=? AND at>=? AND at<=?`, accountID, metric, ts(from), ts(to)); err != nil {
+		tx.Rollback()
+		return err
+	}
+	for _, p := range pts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO stat_snapshot(id, account_id, remote_id, at, metric, value) VALUES(?,?,?,?,?,?)`,
+			id.At(p.At), accountID, "", ts(p.At), metric, p.Value); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // ---- activity
 
 type activity struct{ db *sql.DB }
