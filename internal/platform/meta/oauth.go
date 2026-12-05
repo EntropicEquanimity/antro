@@ -199,6 +199,9 @@ func (c *Core) Grants(ctx context.Context, _ *http.Client, signIn *oauth2.Token)
 	if err != nil {
 		return nil, err
 	}
+	if len(ps) == 0 {
+		return nil, c.noPagesError(ctx, user)
+	}
 	var out []platform.Grant
 	for _, p := range ps {
 		if p.AccessToken == "" {
@@ -212,4 +215,36 @@ func (c *Core) Grants(ctx context.Context, _ *http.Client, signIn *oauth2.Token)
 		}
 	}
 	return out, nil
+}
+
+// noPagesHelp is the checklist shown when a Meta sign-in returns no Page.
+const noPagesHelp = "Check: (1) the brand has a Facebook Page and your Facebook account is its admin; " +
+	"(2) the Instagram account is a Creator or Business account linked to that Page (Instagram: Edit profile > Page); " +
+	"(3) in Meta's sign-in window, choose Edit settings and tick the Page and the Instagram account " +
+	"(if the Page belongs to a business portfolio, tick that business as well); then press Connect again."
+
+// noPagesError explains an empty Page list: it asks Meta which permissions
+// the person actually granted, so the message can say whether they unticked
+// the Pages or Meta never offered them.
+func (c *Core) noPagesError(ctx context.Context, hc *http.Client) error {
+	var r struct {
+		Data []struct {
+			Permission string `json:"permission"`
+			Status     string `json:"status"`
+		} `json:"data"`
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Graph.URL("me/permissions", nil), nil)
+	if err == nil {
+		err = Do(hc, req, &r)
+	}
+	if err == nil {
+		granted := map[string]bool{}
+		for _, d := range r.Data {
+			granted[d.Permission] = d.Status == "granted"
+		}
+		if !granted["pages_show_list"] {
+			return errors.New("Meta did not grant permission to list your Pages (pages_show_list). In the sign-in window keep every permission ticked. " + noPagesHelp)
+		}
+	}
+	return errors.New("Meta signed you in but returned no Facebook Page. " + noPagesHelp)
 }
