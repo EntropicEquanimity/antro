@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,7 +30,7 @@ func mcpCmd(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	token := os.Getenv("ANTRO_TOKEN")
+	token := strings.TrimSpace(os.Getenv("ANTRO_TOKEN"))
 	if token == "" {
 		return errors.New("ANTRO_TOKEN is not set. Make a token on the Agents page (or with \"antro agent add <name>\") and put it in the MCP server's env")
 	}

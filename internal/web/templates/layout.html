@@ -6,6 +6,7 @@
 <title>{{.Page.Title}} · antro</title>
 <link rel="stylesheet" href="/static/antro.css">
 <script src="/static/common.js" defer></script>
+<script src="/static/agents-bar.js" defer></script>
 </head>
 <body data-zone="{{.Zone}}">
 <header class="top">
@@ -13,7 +14,8 @@
   <div class="grow"></div>
   <a class="btn primary small" href="/content#create" title="Upload a video or a Short">+ Create</a>
   {{if .Notice}}<a class="pill notice" href="{{.NoticeHref}}"><i class="dot ok"></i>{{.Notice}}</a>{{end}}
-  <span class="pill"><i class="dot idle"></i>No agents connected yet</span>
+  <a class="pill" id="agent-pill" href="/agents"><i class="dot idle"></i>Agents</a>
+  <button class="btn small" id="agent-pause" title="Stop every agent: tokens become read-only and no veto window runs out">Pause agents</button>
   <button class="btn ghost small" id="sys-restart" title="Stop antro and start it again">Restart</button>
   <button class="btn ghost small" id="sys-quit" title="Stop antro until you start it again">Quit</button>
 </header>
@@ -28,7 +30,7 @@
 <div id="sys-overlay" class="sys-overlay hidden"><div class="card"><h2 id="sys-ov-title"></h2><p id="sys-ov-text" class="muted"></p></div></div>
 <aside class="side">
   <nav class="nav">
-    {{range .Pages}}<a href="/{{if ne .Slug "home"}}{{.Slug}}{{end}}" class="{{if eq .Slug $.Page.Slug}}on{{end}}"><svg viewBox="0 0 24 24"><path d="{{.Icon}}"/></svg><span>{{.Title}}</span>{{if .Milestone}}<span class="ms">{{.Milestone}}</span>{{end}}</a>
+    {{range .Pages}}<a href="{{if .Href}}{{.Href}}{{else}}/{{if ne .Slug "home"}}{{.Slug}}{{end}}{{end}}"{{if .Href}} target="_blank" rel="noopener"{{end}} class="{{if eq .Slug $.Page.Slug}}on{{end}}"><svg viewBox="0 0 24 24"><path d="{{.Icon}}"/></svg><span>{{.Title}}</span>{{if .Milestone}}<span class="ms">{{.Milestone}}</span>{{end}}</a>
     {{end}}
   </nav>
   <div class="side-foot">Times shown in <b>{{.Zone}}</b><br>{{.Now}}</div>
@@ -36,8 +38,9 @@
 <main>
   <h1>{{.Page.Title}}</h1>
   {{if eq .Page.Slug "home"}}
-  <div class="banner">antro is running. Milestone M2 is here: press <a href="/content#create">Create</a> to upload a video or a Short, pick the accounts it goes to, schedule it and confirm. Everything you have made is on the <a href="/content">Content</a> page.</div>
+  <div class="banner">antro is running. Agents (and you) make drafts on the <a href="/content">Content</a> page; what agents submit waits on <a href="/approvals">Approvals</a> or goes out after a veto window, following your rules on the <a href="/agents">Agents</a> page.</div>
   <div class="grid">
+    <div class="card"><h2>Waiting for you</h2><div id="home-waiting"><p class="muted">Loading…</p></div></div>
     <div class="card"><h2>System</h2>
       <dl class="kv">{{range .Status}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
     </div>
@@ -47,7 +50,7 @@
         <li class="done">M1 · YouTube: connect, upload, schedule</li>
         <li class="done">U1 · Self-update from GitHub releases</li>
         <li class="done">M2 · Content, posts, create flow, confirm</li>
-        <li>M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
+        <li class="done">M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
         <li>M3 · Instagram and Facebook</li>
         <li>M4 · X and TikTok kits</li>
         <li>M5 · Dashboard, calendar, analytics</li>

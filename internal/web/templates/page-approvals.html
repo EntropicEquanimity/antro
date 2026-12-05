@@ -1,0 +1,11 @@
+<div class="banner">Agents can only <b>submit</b> posts. What happens next depends on each account's rule on the <a href="/agents">Agents</a> page: wait here for you, or release by themselves after a veto window. Only you can approve or veto.</div>
+<div id="approvals-list"><div class="card empty"><p class="muted">Loading…</p></div></div>
+<dialog id="veto-dialog">
+  <form method="dialog">
+    <h2>Veto this post?</h2>
+    <p class="muted small">It goes back to the agent, with your note, and nothing is released.</p>
+    <label>Note for the agent (optional)<textarea id="veto-note" rows="3" placeholder="too clickbaity, wrong thumbnail…"></textarea></label>
+    <div class="row end"><button class="btn ghost" id="veto-cancel">Cancel</button><button class="btn primary danger" id="veto-ok">Veto</button></div>
+  </form>
+</dialog>
+<script src="/static/approvals.js" defer></script>

@@ -526,6 +526,16 @@ There is deliberately **no** approve/publish tool. The only paths to release are
 
 Media paths given by agents must be inside allowed folders (setting; default: the person's Videos folder and `D:\`), to stop an agent from attaching arbitrary files.
 
+### 12.1 As built in M6
+
+- **Who is calling.** A request with `Authorization: Bearer antro_...` is that agent. A request without one is the person (dashboard, `antro` CLI, anything the person runs on this PC). The session cookie and CSRF token of §11.2 are *not* built yet: a local program with no token is trusted like the person's own session, and agents are told to use tokens. The API still enforces everything below for token holders. Hardening this (a dashboard-only secret) is a candidate for M7.
+- **Agent writes are an allowlist** (`internal/httpapi/auth.go`): create/edit drafts, attach media, add targets, validate, submit, withdraw, claim and update briefs, log activity, sync an account. Any other non-read request with a token is `403 person_required`, so a new endpoint is person-only until added on purpose. While agents are paused, writes are `403 agents_paused`.
+- **Agents never touch the person's work.** An agent can't edit an item or post the person made, nor an item whose posts are submitted or released (withdraw first).
+- **Media folders.** Agents may attach files only from `agents.media_roots` in config.toml (default: the Videos folder and `D:\`) and the drag-and-drop folder; links are resolved before the check.
+- **Added endpoints:** `GET /approvals`, `GET/PUT /rules`, `GET/PUT /guardrails`, `GET/POST /agents`, `POST /agents/{id}/token|revoke`, `DELETE /agents/{id}`, `GET /overview`, `GET /feedback`, `GET/POST /activity`, briefs as in §11.1. `GET /posts?state=` takes several states, comma separated. `create_draft`'s `rationale` is saved as the item's notes; `submit_for_release` takes its own rationale.
+- **Not yet:** `GET /accounts/{id}/stats` time series and the overview's top posts (M5 analytics; `get_account_stats` returns the latest stats), Windows notifications and the 9:00 digest (M7 notifications settings).
+- **Agent set-up.** Agents page, or `antro agent add <name>`, prints the token once and an `.mcp.json` snippet running `antro mcp` with `ANTRO_TOKEN` and `ANTRO_URL`.
+
 ---
 
 ## 13. Dashboard UI
@@ -661,7 +671,7 @@ Update state (pending step, rollback step, skipped version, history) lives in `u
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
-| M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. |
+| M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. (Built 2026-12-05; see §12.1.) |
 | M7 | Polish: setup guide, backups, notifications settings, docs (desktop shortcut and start at sign-in shipped early, with M1) | Fresh-PC setup works by following the in-app guide. |
 | M8 | Optional Instagram release relay (§8.1 option C) | An Instagram Reel releases on time with the PC off. |
 
