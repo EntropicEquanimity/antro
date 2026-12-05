@@ -10,6 +10,10 @@ Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create 
 
 ## Install on Windows (desktop shortcut + start at sign-in)
 
+**Most people:** download `AntroSetup.exe` from the newest `antro-v…` release in the public releases repo and open it. It needs no admin rights and no terminal; it installs antro (to `D:\antro` if it is already there, otherwise your user programs folder), adds Start menu and desktop icons, can start antro at sign-in, and opens the dashboard. Windows may say "Windows protected your PC" because the file is not code-signed: **More info**, then **Run anyway**. Uninstall from Windows Settings, Apps; your data in `%APPDATA%\antro` is kept. The plain-language guide for both apps is `docs/releases-README.md`, which the release workflow copies to the releases repo's front page.
+
+By hand (developers):
+
 ```powershell
 D:\antro\bin\antro.exe install
 ```

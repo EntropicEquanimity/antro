@@ -26,7 +26,8 @@ const usage = `antro: local command post for your social accounts
 
 Usage:
   antro [serve] [--config path] [--port n] [--no-browser]   run the server and dashboard (default)
-  antro install [--config path] [--port n]                 Windows: desktop shortcut + start at sign-in, then open
+  antro install [--config path] [--port n] [--no-startup] [--no-shortcut] [--no-open]
+                                                           Windows: desktop shortcut + start at sign-in, then open
   antro uninstall                                          Windows: remove the shortcut and the start at sign-in
   antro open [--config path] [--port n]                    open the dashboard, starting antro first if needed
   antro stop [--config path] [--port n]                    stop the running antro gracefully
@@ -193,6 +194,11 @@ func install(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	var c common
 	c.bind(fs)
+	// The setup program (AntroSetup.exe) makes its own shortcuts and asks about start at
+	// sign-in itself, so it turns the parts it handles off.
+	noStartup := fs.Bool("no-startup", false, "do not set up start at sign-in")
+	noShortcut := fs.Bool("no-shortcut", false, "do not create the desktop shortcut")
+	noOpen := fs.Bool("no-open", false, "do not start antro or open the dashboard afterwards")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -200,15 +206,22 @@ func install(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := launcher.InstallStartup(c.passThrough()); err != nil {
-		return fmt.Errorf("start at sign-in: %w", err)
+	if !*noStartup {
+		if err := launcher.InstallStartup(c.passThrough()); err != nil {
+			return fmt.Errorf("start at sign-in: %w", err)
+		}
+		fmt.Println("antro will start in the background whenever you sign in to Windows.")
 	}
-	fmt.Println("antro will start in the background whenever you sign in to Windows.")
-	lnk, err := launcher.CreateShortcut(c.passThrough())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "antro: could not create the desktop shortcut:", err)
-	} else {
-		fmt.Println("Desktop shortcut:", lnk)
+	if !*noShortcut {
+		lnk, err := launcher.CreateShortcut(c.passThrough())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "antro: could not create the desktop shortcut:", err)
+		} else {
+			fmt.Println("Desktop shortcut:", lnk)
+		}
+	}
+	if *noOpen {
+		return nil
 	}
 	fmt.Println("Starting antro now and opening the dashboard...")
 	return launcher.Open(cfg.Server.Port, c.passThrough(), app.OpenBrowser)
