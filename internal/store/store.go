@@ -134,6 +134,15 @@ type StatsRepo interface {
 	Add(ctx context.Context, points []StatPoint) error
 	// Latest returns the newest value of each metric for an account (remoteID "" = account-level).
 	Latest(ctx context.Context, accountID, remoteID string) (map[string]StatPoint, error)
+	// Series returns one metric's points in [from, to], oldest first
+	// (remoteID "" = account-level).
+	Series(ctx context.Context, accountID, remoteID, metric string, from, to time.Time) ([]StatPoint, error)
+	// LatestByRemote returns the newest value of each metric of every post
+	// that has post-level stats, keyed by the platform's post id.
+	LatestByRemote(ctx context.Context, accountID string) (map[string]map[string]StatPoint, error)
+	// Replace swaps an account-level metric's points in [from, to] for pts
+	// (daily series from a platform report, which get corrected later).
+	Replace(ctx context.Context, accountID, metric string, from, to time.Time, pts []StatPoint) error
 }
 
 // Activity is one line in the activity log.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -30,8 +31,13 @@ func strList(desc string) map[string]any {
 }
 
 func getStr(a map[string]any, k string) string {
-	s, _ := a[k].(string)
-	return s
+	switch v := a[k].(type) {
+	case string:
+		return v
+	case float64: // a number where text is expected, e.g. days: 28
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return ""
 }
 
 func need(a map[string]any, k string) (string, error) {
@@ -82,13 +88,19 @@ var tools = []Tool{
 		func(ctx context.Context, s *Server, _ map[string]any) (any, error) {
 			return s.call(ctx, "GET", "/overview", nil, nil)
 		}},
-	{"get_account_stats", "One account with its latest stats (time series arrive with analytics).", obj([]string{"account_id"}, map[string]any{"account_id": str("account id")}),
+	{"get_account_stats", "One account's numbers over a period: followers (and change), views, likes, comments, daily series and its posts' numbers. X and TikTok numbers are the ones the person typed in.",
+		obj([]string{"account_id"}, map[string]any{"account_id": str("account id"), "days": str("period in days, 1-365 (default 28)")}),
 		func(ctx context.Context, s *Server, a map[string]any) (any, error) {
 			id, err := need(a, "account_id")
 			if err != nil {
 				return nil, err
 			}
-			return s.call(ctx, "GET", "/accounts/"+url.PathEscape(id), nil, nil)
+			return s.call(ctx, "GET", "/accounts/"+url.PathEscape(id)+"/stats", query(a, "days"), nil)
+		}},
+	{"get_analytics", "Analytics for everything, one brand or one account: totals, followers and daily views series, per-platform breakdown and top posts. Use it to learn what worked before planning new posts.",
+		obj(nil, map[string]any{"brand": str("brand id"), "account": str("account id"), "days": str("period in days, 1-365 (default 28)")}),
+		func(ctx context.Context, s *Server, a map[string]any) (any, error) {
+			return s.call(ctx, "GET", "/analytics", query(a, "brand", "account", "days"), nil)
 		}},
 	{"list_content", "Browse content items and their posts.", obj(nil, map[string]any{"kind": str("long | short | carousel"), "brand": str("brand id"), "state": str("post state"), "q": str("search text")}),
 		func(ctx context.Context, s *Server, a map[string]any) (any, error) {

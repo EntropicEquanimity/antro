@@ -21,6 +21,7 @@ import (
 
 	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/agents"
+	"github.com/EntropicEquanimity/antro/internal/analytics"
 	"github.com/EntropicEquanimity/antro/internal/brands"
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
@@ -59,6 +60,7 @@ type App struct {
 	Platforms *platform.Registry
 	Quota     *quota.Meter
 	Accounts  *accounts.Service
+	Analytics *analytics.Service
 	Posts     *posts.Service
 	Agents    *agents.Service
 	Content   *content.Service
@@ -166,6 +168,7 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		}
 	}
 
+	a.Analytics = analytics.New(analytics.Options{Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Log: a.Log})
 	ruleSvc := &rules.Service{Store: a.Store, Clock: a.Clock, Bus: a.Bus}
 	a.Posts = posts.New(posts.Options{Notify: a.Notify, Rules: ruleSvc, Store: a.Store, Platforms: a.Platforms, Sessions: a.Accounts, Clock: a.Clock, Bus: a.Bus, Log: a.Log, Location: cfg.Location()})
 	ruleSvc.OnResume = func(ctx context.Context, d time.Duration) error { return a.Posts.ShiftVetoWindows(ctx, d) }
@@ -200,13 +203,13 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 		Notice: a.notice,
 		Data: map[string]func(*http.Request) (any, error){"accounts": a.accountsPage(apps), "settings": a.settingsPage,
 			"content": a.contentPage, "content-detail": a.contentDetailPage,
-			"approvals": noData, "manual": noData, "activity": noData, "briefs": noData, "agents": noData}})
+			"approvals": noData, "manual": noData, "analytics": noData, "activity": noData, "briefs": noData, "agents": noData}})
 	if err != nil {
 		a.Close()
 		return nil, err
 	}
 	a.Handler = httpapi.New(httpapi.Deps{Version: version.Version, Instance: id.New(), System: a, MediaDir: cfg.Data.MediaDir, Updates: a.Updates, Port: cfg.Server.Port, Store: a.Store, Vault: a.Vault, Clock: a.Clock, UI: ui, Log: a.Log,
-		Platforms: a.Platforms, Accounts: a.Accounts, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
+		Platforms: a.Platforms, Accounts: a.Accounts, Analytics: a.Analytics, Brands: brands.Service{Store: a.Store, Clock: a.Clock}, Content: a.Content, Posts: a.Posts, Agents: a.Agents, Rules: ruleSvc, Briefs: &briefs.Service{Store: a.Store, Clock: a.Clock}, Quota: a.Quota, Apps: apps, Location: cfg.Location()})
 	return a, nil
 }
 
@@ -282,6 +285,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	a.Log.Info("antro started", "url", a.URL(), "version", version.Version, "vault", a.Vault.Name())
 	a.Bus.Publish(events.Event{Type: "app.started", At: a.Clock.Now(), Actor: "system"})
 	go a.Accounts.RunSync(a.work, 6*time.Hour)
+	go a.Analytics.RunSync(a.work, 6*time.Hour)
 	go a.Posts.Run(a.work)
 	a.Updates.Started(a.work)
 	go a.Updates.Run(a.work)

@@ -1,0 +1,20 @@
+<div class="row between content-head">
+  <div class="row an-filters">
+    <select id="an-scope" aria-label="Scope"><option value="">All accounts</option></select>
+    <nav class="tabs" id="an-days"><a href="#" data-d="7">7 days</a><a href="#" data-d="28" class="on">28 days</a><a href="#" data-d="90">90 days</a><a href="#" data-d="365">1 year</a></nav>
+  </div>
+  <button class="btn" id="an-sync" type="button">Refresh from platforms</button>
+</div>
+<div id="an-cards" class="grid an-cards"></div>
+<div class="grid an-charts">
+  <div class="card"><h2>Followers</h2><div id="an-followers"></div></div>
+  <div class="card"><h2>Views per day</h2><div id="an-views"></div><p class="small muted" id="an-views-note"></p></div>
+</div>
+<h2 class="section">By platform</h2>
+<div class="card table-card"><table class="content-table"><thead><tr><th>Platform</th><th>Accounts</th><th>Followers</th><th>Change</th><th>Views</th><th>Likes</th><th>Comments</th><th>Posts</th></tr></thead><tbody id="an-platforms"></tbody></table></div>
+<h2 class="section">Top posts</h2>
+<div class="card table-card"><table class="content-table"><thead><tr><th>Post</th><th>Account</th><th>Published</th><th>Views</th><th>Likes</th><th>Comments</th></tr></thead><tbody id="an-top"></tbody></table></div>
+<h2 class="section">Accounts</h2>
+<div class="card table-card"><table class="content-table"><thead><tr><th>Account</th><th>Followers</th><th>Change</th><th>Views</th><th>Likes</th><th>Comments</th><th></th></tr></thead><tbody id="an-accounts"></tbody></table></div>
+<p class="small muted">YouTube views come from YouTube Analytics (daily history). Instagram and Facebook show the total views of their posts so far, refreshed every 6 hours. X and TikTok show the numbers you typed in: add followers here and views, likes and comments on each post in the Manual queue.</p>
+<script src="/static/analytics.js" defer></script>

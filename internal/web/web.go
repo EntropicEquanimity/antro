@@ -41,7 +41,7 @@ var Pages = []Page{
 	{"briefs", "Briefs", "M19 3h-4.2A3 3 0 0 0 12 1a3 3 0 0 0-2.8 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 14H7v-2h10zm0-4H7v-2h10zm0-4H7V7h10z", "", "Requests from you to agents.", ""},
 	{"content", "Content", "M4 6h16v12H4zm2 2v8h12V8zm3 1.5 5 2.5-5 2.5z", "", "Videos, Shorts and carousels across every account.", ""},
 	{"calendar", "Calendar", "M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14z", "M5", "Scheduled and published posts by day.", ""},
-	{"analytics", "Analytics", "M5 9h3v10H5zm5.5-5h3v15h-3zM16 13h3v6h-3z", "M5", "Followers and views over time.", ""},
+	{"analytics", "Analytics", "M5 9h3v10H5zm5.5-5h3v15h-3zM16 13h3v6h-3z", "", "Followers and views over time.", ""},
 	{"manual", "Manual queue", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z", "", "X and TikTok posts to make by hand.", ""},
 	{"accounts", "Accounts", "M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z", "", "Connect brands and their platform accounts.", ""},
 	{"agents", "Agents", "M20 9V7a2 2 0 0 0-2-2h-3V3h-2v2h-2V3H9v2H6a2 2 0 0 0-2 2v2H2v2h2v2H2v2h2v2a2 2 0 0 0 2 2h3v2h2v-2h2v2h2v-2h3a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9zm-4 6H8V9h8z", "", "Agent tokens, release rules and guardrails.", ""},
