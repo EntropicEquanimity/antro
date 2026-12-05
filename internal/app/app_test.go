@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,37 @@ func TestServeEndToEnd(t *testing.T) {
 		t.Fatalf("dashboard after sign-in: %v %v", res.StatusCode, err)
 	}
 	res.Body.Close()
+	// The pages this change touched render, and the picker choice sticks.
+	for _, path := range []string{"/setup", "/accounts", "/accounts?reconnect=nobody"} {
+		res, err = client.Get(base + path)
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 200 || len(body) < 500 {
+			t.Fatalf("GET %s: %v %v (%d bytes)", path, res.StatusCode, err, len(body))
+		}
+		if path == "/setup" && !strings.Contains(string(body), "Which platforms") {
+			t.Fatal("setup page lacks the platform picker")
+		}
+		if path == "/accounts" && strings.Contains(string(body), "Meta app") && !strings.Contains(string(body), "More platforms") {
+			t.Fatal("Meta app should sit under More platforms until chosen")
+		}
+	}
+	req, _ := http.NewRequest("PUT", base+"/api/v1/prefs", strings.NewReader(`{"platforms":["youtube"],"google_published":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err = client.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("PUT prefs: %v %v", res.StatusCode, err)
+	}
+	var pr struct {
+		Platforms       []string `json:"platforms"`
+		Chosen          bool     `json:"chosen"`
+		GooglePublished bool     `json:"google_published"`
+	}
+	json.NewDecoder(res.Body).Decode(&pr)
+	res.Body.Close()
+	if !pr.Chosen || !pr.GooglePublished || len(pr.Platforms) != 1 || pr.Platforms[0] != "youtube" {
+		t.Fatalf("prefs = %+v", pr)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
