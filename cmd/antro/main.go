@@ -32,6 +32,7 @@ Usage:
   antro stop [--config path] [--port n]                    stop the running antro gracefully
   antro restart [--config path] [--port n]                 stop antro, then start it again in the background
   antro rollback [--config path] [--port n]                undo the last self-update (previous build and database)
+  antro restore [file name] [--config path]                put a database copy back (newest by default); antro must be stopped
   antro release-key                                        make a release signing key pair (one-time GitHub setup)
   antro version                                            print the version
   antro mcp                                                MCP server for agents (reads ANTRO_TOKEN and ANTRO_URL)
@@ -62,6 +63,8 @@ func main() {
 		err = restartCmd(args)
 	case "rollback":
 		err = rollbackCmd(args)
+	case "restore":
+		err = restoreCmd(args)
 	case "version":
 		fmt.Println("antro", version.Version)
 	case "release-key":
@@ -105,6 +108,7 @@ func (c common) load() (config.Config, error) {
 			return cfg, err
 		}
 	}
+	launcher.SetDataDir(cfg.Data.Dir)
 	return cfg, nil
 }
 
@@ -140,7 +144,7 @@ func serve(args []string) error {
 		if !*background {
 			fmt.Println("antro is already running at", launcher.URL(cfg.Server.Port))
 			if !*noBrowser {
-				app.OpenBrowser(launcher.URL(cfg.Server.Port))
+				app.OpenBrowser(launcher.SignedInURL(cfg.Server.Port))
 			}
 		}
 		return nil
@@ -163,7 +167,7 @@ func serve(args []string) error {
 			fmt.Printf("antro %s is running at %s (Ctrl+C to stop)\n", version.Version, a.URL())
 		}
 		if first && cfg.Server.OpenBrowser && !*noBrowser {
-			app.OpenBrowser(a.URL())
+			app.OpenBrowser(a.SignedInURL())
 		}
 	})
 	if a.RestartRequested() {

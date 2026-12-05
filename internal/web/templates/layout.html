@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/antro.css">
 <script src="/static/common.js" defer></script>
 <script src="/static/agents-bar.js" defer></script>
+<script src="/static/bell.js" defer></script>
 </head>
 <body data-zone="{{.Zone}}">
 <header class="top">
@@ -14,6 +15,8 @@
   <div class="grow"></div>
   <a class="btn primary small" href="/content#create" title="Upload a video or a Short">+ Create</a>
   {{if .Notice}}<a class="pill notice" href="{{.NoticeHref}}"><i class="dot ok"></i>{{.Notice}}</a>{{end}}
+  <button class="btn ghost small bell" id="bell" title="Notifications" aria-label="Notifications">🔔<span class="bell-count hidden" id="bell-count"></span></button>
+  <div class="bell-pop hidden" id="bell-pop"></div>
   <a class="pill" id="agent-pill" href="/agents"><i class="dot idle"></i>Agents</a>
   <button class="btn small" id="agent-pause" title="Stop every agent: tokens become read-only and no veto window runs out">Pause agents</button>
   <button class="btn ghost small" id="sys-restart" title="Stop antro and start it again">Restart</button>
@@ -51,10 +54,10 @@
         <li class="done">U1 · Self-update from GitHub releases</li>
         <li class="done">M2 · Content, posts, create flow, confirm</li>
         <li class="done">M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
-        <li>M3 · Instagram and Facebook</li>
-        <li>M4 · X and TikTok kits</li>
+        <li class="done">M3 · Instagram and Facebook</li>
+        <li class="done">M4 · X and TikTok kits</li>
         <li>M5 · Calendar</li>
-        <li>M7 · Setup guide, backups, polish</li>
+        <li class="done">M7 · Setup guide, backups, notifications, polish</li>
       </ol>
     </div>
   </div>

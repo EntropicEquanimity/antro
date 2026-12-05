@@ -13,6 +13,9 @@ var errWindowsOnly = errors.New("start at sign-in and desktop shortcuts are Wind
 // InstallStartup is Windows-only.
 func InstallStartup(serveArgs []string) error { return errWindowsOnly }
 
+// StartupInstalled is always false off Windows.
+func StartupInstalled() bool { return false }
+
 // UninstallStartup is Windows-only.
 func UninstallStartup() error { return errWindowsOnly }
 

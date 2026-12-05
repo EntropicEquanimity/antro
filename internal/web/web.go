@@ -36,6 +36,7 @@ type Page struct {
 // Pages is the navigation, in order. It mirrors docs/SPEC.md §13 and the prototype.
 var Pages = []Page{
 	{"home", "Home", "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z", "", "", ""},
+	{"setup", "Setup guide", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 15-4-4 1.4-1.4 2.6 2.6 5.6-5.6L18 10z", "", "What is left to set up, checked from antro's own state.", ""},
 	{"approvals", "Approvals", "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z", "", "Posts agents submitted that wait for you, and veto countdowns.", ""},
 	{"activity", "Activity", "M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z", "", "Everything agents, rules and you have done.", ""},
 	{"briefs", "Briefs", "M19 3h-4.2A3 3 0 0 0 12 1a3 3 0 0 0-2.8 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 14H7v-2h10zm0-4H7v-2h10zm0-4H7V7h10z", "", "Requests from you to agents.", ""},
@@ -46,7 +47,7 @@ var Pages = []Page{
 	{"accounts", "Accounts", "M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z", "", "Connect brands and their platform accounts.", ""},
 	{"agents", "Agents", "M20 9V7a2 2 0 0 0-2-2h-3V3h-2v2h-2V3H9v2H6a2 2 0 0 0-2 2v2H2v2h2v2H2v2h2v2a2 2 0 0 0 2 2h3v2h2v-2h2v2h2v-2h3a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9zm-4 6H8V9h8z", "", "Agent tokens, release rules and guardrails.", ""},
 	{"studio", "Studio ↗", "M12 3 2 8l10 5 8-4v6h2V8zM6 12.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.5l-6 3z", "", "Videos made by the creative studio.", "http://127.0.0.1:7374"},
-	{"settings", "Settings", "M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z", "", "Updates now; time zone, storage, notifications and backups in M7.", ""},
+	{"settings", "Settings", "M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z", "", "Updates, notifications, backups and where antro keeps things.", ""},
 }
 
 // StatusItem is one line on the Home page's system card.

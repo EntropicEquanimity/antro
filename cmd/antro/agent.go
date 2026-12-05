@@ -173,6 +173,12 @@ func apiCall(method, url string, body, out any) error {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// With ANTRO_TOKEN set the command acts as that agent; otherwise as the person.
+	if t := os.Getenv("ANTRO_TOKEN"); t != "" {
+		req.Header.Set("Authorization", "Bearer "+t)
+	} else {
+		launcher.Authorize(req)
+	}
 	res, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		return err

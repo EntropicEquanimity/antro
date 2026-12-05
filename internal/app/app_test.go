@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"strconv"
 	"testing"
 	"time"
@@ -55,9 +56,17 @@ func TestServeEndToEnd(t *testing.T) {
 	if h["status"] != "ok" || h["database"] != "ok" {
 		t.Fatalf("health = %v", h)
 	}
+	// Without signing in, the dashboard is refused; the one-time link signs a browser in.
 	res, err = http.Get(base + "/")
+	if err != nil || res.StatusCode != 401 {
+		t.Fatalf("dashboard without sign-in: %v %v", res.StatusCode, err)
+	}
+	res.Body.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res, err = client.Get(a.SignedInURL())
 	if err != nil || res.StatusCode != 200 {
-		t.Fatalf("dashboard: %v %v", res.StatusCode, err)
+		t.Fatalf("dashboard after sign-in: %v %v", res.StatusCode, err)
 	}
 	res.Body.Close()
 	cancel()
