@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/EntropicEquanimity/antro/internal/platform/meta"
+	"github.com/EntropicEquanimity/antro/internal/platform/youtube"
 	"html/template"
 	"net/http"
 	"time"
@@ -23,7 +24,13 @@ var statusLabels = map[string]string{
 func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, error) {
 	return func(r *http.Request) (any, error) {
 		ctx := r.Context()
-		p := web.AccountsPage{Notice: r.URL.Query().Get("connected"), Error: r.URL.Query().Get("error"), Zone: a.Cfg.Location().String()}
+		prefs := httpapi.LoadPrefs(ctx, a.Store)
+		p := web.AccountsPage{Notice: r.URL.Query().Get("connected"), Error: r.URL.Query().Get("error"), Zone: a.Cfg.Location().String(),
+			Reconnect: r.URL.Query().Get("reconnect"), Published: prefs.GooglePublished, ShowMeta: prefs.Uses("instagram") || prefs.Uses("facebook")}
+		exp := map[string]expiring{}
+		for _, e := range a.expiringSignIns(ctx) {
+			exp[e.Account.ID] = e
+		}
 		ready := map[string]bool{} // platform id -> app configured
 		for _, def := range apps {
 			ok := a.Accounts.HasAppSecret(ctx, def.Name)
@@ -32,7 +39,17 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 			if def.Name == meta.AppSecretName {
 				hint = MetaAppFile(a.Cfg)
 			}
-			p.Apps = append(p.Apps, web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: hint, Steps: g.steps(hint), Placeholder: g.placeholder, Fields: g.fields})
+			card := web.AppCard{Name: def.Name, Label: def.Label, Configured: ok, FileHint: hint, Steps: g.steps(hint), Placeholder: g.placeholder, Fields: g.fields}
+			if def.Name == youtube.AppSecretName && !ok && def.Find != nil {
+				if f, found := def.Find(); found {
+					p.Found = f.Name
+				}
+			}
+			if def.Name == meta.AppSecretName && !p.ShowMeta && !ok {
+				p.MoreApps = append(p.MoreApps, card) // Meta is optional: keep it out of the way
+			} else {
+				p.Apps = append(p.Apps, card)
+			}
 			for _, pl := range def.Platforms {
 				ready[pl] = ok
 			}
@@ -56,18 +73,27 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 				pl, _ := a.Platforms.Get(v.Platform)
 				_, canPub := pl.(platform.Publisher)
 				manual := pl != nil && pl.Mode() == platform.Manual
+				e, isExp := exp[v.ID]
 				f, fok := v.Stats[platform.MetricFollowers]
-				bc.Accounts = append(bc.Accounts, web.AccountCard{
+				ac := web.AccountCard{
 					ID: v.ID, BrandID: v.BrandID, Platform: v.Platform, PlatformName: v.PlatformName,
 					Name: v.DisplayName, Handle: v.Handle, Avatar: v.AvatarURL,
 					Status: v.Status, StatusLabel: statusLabels[v.Status],
 					FollowerLabel: followerLabel(v.Platform), PostsLabel: postsLabel(v.Platform),
 					Followers: f, Views: v.Stats[platform.MetricViews], Posts: v.Stats[platform.MetricPosts], HasStats: fok,
 					LastSync: v.LastSyncAt, CanUpload: (canPub || manual) && v.Status == store.StatusConnected, Manual: manual,
-				})
+				}
+				if isExp {
+					ac.Expiry = expiryText(e)
+					ac.Expiring = e.Left <= warnBefore
+				}
+				bc.Accounts = append(bc.Accounts, ac)
 			}
 			// One account per platform per brand: offer Connect only for platforms the brand lacks.
 			for _, pl := range a.Platforms.All() {
+				if !prefs.Uses(pl.ID()) && !has[pl.ID()] {
+					continue // not chosen in the platform picker; shown again once chosen
+				}
 				if _, ok := pl.(platform.OAuthConnector); ok && !has[pl.ID()] {
 					bc.Connect = append(bc.Connect, web.ConnectLink{Platform: pl.ID(), Label: connectLabel(pl), Ready: ready[pl.ID()]})
 				}
@@ -126,10 +152,11 @@ var appGuides = map[string]appGuide{
 		placeholder: `{"installed":{"client_id":"…apps.googleusercontent.com", …}}`,
 		steps: func(f string) []template.HTML {
 			return []template.HTML{
-				`In <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, create a project with audience <b>External</b> and add your Google account under <b>Audience → Test users</b>. Then create an OAuth client of type <b>Desktop app</b>. (Personal mode only works if your channel is on your own Google account, not a Brand Account.)`,
-				`In that project enable <b>YouTube Data API v3</b> and <b>YouTube Analytics API</b> (APIs &amp; Services → Library).`,
-				`While the app is in <b>Testing</b>, Google ends the sign-in after 7 days and antro marks the channel "Needs reconnect". <b>Publish app</b> (Audience page) removes that limit.`,
-				template.HTML(`Download the client's JSON. Either save it as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro, or paste it here.`),
+				`<b>Make the project.</b> Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, press <b>Get started</b>, name it "antro", pick <b>External</b> as the audience, and use your own email for the contact fields.`,
+				`<b>Turn on YouTube.</b> Open <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> and press <b>Enable</b>. Then do the same for <a href="https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com" target="_blank" rel="noopener">YouTube Analytics API</a>.`,
+				`<b>Create the key.</b> Open <a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">Create OAuth client</a>, choose <b>Desktop app</b>, name it "antro", press <b>Create</b>, then <b>Download JSON</b>. (A "Web application" client will not work.)`,
+				`<b>Stop the 7-day sign-out.</b> Open the <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience page</a> and press <b>Publish app</b>, then <b>Confirm</b>. Without this Google ends the sign-in every 7 days. When you connect, Google shows "hasn't verified this app": choose <b>Advanced</b>, then <b>Go to antro</b>. If you skip this step, add yourself under <b>Test users</b> on that page instead and antro will remind you to reconnect weekly.`,
+				template.HTML(`<b>Give the file to antro.</b> Drop the downloaded file in the box below (antro also looks in your Downloads folder and offers it by itself). Or save it as <code>` + template.HTMLEscapeString(f) + `</code> and restart antro, or paste the text under "Paste JSON instead".`),
 			}
 		},
 	},

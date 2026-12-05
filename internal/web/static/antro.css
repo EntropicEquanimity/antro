@@ -231,3 +231,9 @@ h2.section{font-size:15px;margin:18px 0 8px;color:var(--muted)}
 .kit-file .kit-thumb{width:140px;height:140px;object-fit:cover;border-radius:8px;background:var(--panel2);display:block}
 .manual .steps{list-style:decimal;padding-left:22px} .manual .steps li.ticked{opacity:.55;text-decoration:line-through}
 .manual.flash{outline:2px solid var(--accent);outline-offset:4px}
+.gwiz{list-style:none;padding:0} .gwiz li{font-size:15px;line-height:1.6;padding:6px 0} .gwiz-nav{margin:8px 0;gap:10px;align-items:center}
+.found{border:1px solid var(--accent);border-radius:10px;padding:10px 12px;margin:10px 0}
+.more-platforms{margin-top:16px} .more-platforms summary{cursor:pointer}
+.picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0}
+.picker label{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}
+.picker input{margin-top:3px}
