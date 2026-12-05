@@ -8,6 +8,7 @@ import (
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/rules"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -229,7 +230,13 @@ func (d Deps) connectAccount(w http.ResponseWriter, r *http.Request) {
 func (d Deps) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	back := func(key, msg string) {
-		http.Redirect(w, r, "/accounts?"+url.Values{key: {msg}}.Encode(), http.StatusSeeOther)
+		// Go back to the dashboard's own address: the callback may have arrived
+		// on "localhost", where the browser has no dashboard sign-in.
+		target := "/accounts?" + url.Values{key: {msg}}.Encode()
+		if h, port, err := net.SplitHostPort(r.Host); err == nil && h != "127.0.0.1" {
+			target = "http://127.0.0.1:" + port + target
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
 	if e := q.Get("error"); e != "" {
 		msg := "Sign-in was cancelled."
