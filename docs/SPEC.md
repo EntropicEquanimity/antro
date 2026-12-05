@@ -522,7 +522,8 @@ Errors: `{ "error": { "code": "quota_exceeded", "message": "...", "details": {..
 |---|---|
 | `list_accounts` | Accounts by brand, status, capabilities |
 | `get_overview` | Cross-account summary for a period |
-| `get_account_stats` | Time series for one account |
+| `get_account_stats` | One account's followers, views, likes, comments, daily series and post numbers over a period |
+| `get_analytics` | Same for everything, a brand or an account, plus platform breakdown and top posts |
 | `list_content` / `get_content` | Browse items and their posts |
 | `list_posts` | Upcoming, published, failed, by account or date |
 | `create_draft` | Content item + media path(s) + target accounts + per-platform fields + rationale, in one call |
@@ -547,7 +548,7 @@ Media paths given by agents must be inside allowed folders (setting; default: th
 - **Agents never touch the person's work.** An agent can't edit an item or post the person made, nor an item whose posts are submitted or released (withdraw first).
 - **Media folders.** Agents may attach files only from `agents.media_roots` in config.toml (default: the Videos folder and `D:\`) and the drag-and-drop folder; links are resolved before the check.
 - **Added endpoints:** `GET /approvals`, `GET/PUT /rules`, `GET/PUT /guardrails`, `GET/POST /agents`, `POST /agents/{id}/token|revoke`, `DELETE /agents/{id}`, `GET /overview`, `GET /feedback`, `GET/POST /activity`, briefs as in §11.1. `GET /posts?state=` takes several states, comma separated. `create_draft`'s `rationale` is saved as the item's notes; `submit_for_release` takes its own rationale.
-- **Not yet:** `GET /accounts/{id}/stats` time series and the overview's top posts (M5 analytics; `get_account_stats` returns the latest stats), Windows notifications and the 9:00 digest (M7 notifications settings).
+- **Not yet:** Windows notifications and the 9:00 digest (M7 notifications settings).
 - **Agent set-up.** Agents page, or `antro agent add <name>`, prints the token once and an `.mcp.json` snippet running `antro mcp` with `ANTRO_TOKEN` and `ANTRO_URL`.
 
 ---
@@ -600,6 +601,14 @@ Modelled on YouTube Studio's channel pages, then adapted for many accounts. Ligh
 - Sync respects quotas: YouTube reads cost 1 unit each and are batched (50 IDs per call); the sync skips if less than 2,000 units remain so uploads always have room.
 
 ---
+
+### 14.1 As built in M5 (analytics)
+
+- **Sources.** YouTube, Instagram and Facebook: account numbers every 6 hours (M1/M3), plus per-post numbers for published posts (`StatsSource.PostStats`) and, for YouTube only, a daily history of views and minutes watched from the YouTube Analytics API (`DailyReporter`, first sync reaches back 90 days, later syncs re-read the last 14 because YouTube corrects recent days). The Analytics API has its own quota, so it uses none of the Data API units. X and TikTok: only what the person types: followers per account (Analytics page, `POST /accounts/{id}/stats`) and views, likes and comments per post (Manual queue, M4). Agents cannot enter numbers.
+- **Storage.** Everything goes into `stat_snapshot` (account-level rows have `remote_id ''`; daily history uses metrics `views_day` and `watch_minutes_day` at midnight UTC and is replaced on re-sync, never doubled). No new tables.
+- **Report** (`GET /analytics?brand=&account=&days=`, also `GET /accounts/{id}/stats`, MCP `get_analytics` and `get_account_stats`, and a 28-day summary with top posts inside `GET /overview`): totals and a followers series for the scope, per-account and per-platform numbers, top 10 posts published in the period. An account's *views* are the period's daily views when the platform has a history (`views_kind: period`), otherwise the latest views of its posts to date (`posts_to_date`); the two are labelled differently on the page, not added up as if equal. Followers before an account's first reading are not invented for it; only the combined chart carries an account's first value backwards so a newly connected account does not look like a jump.
+- **Period:** 7, 28, 90 days or 1 year (the API accepts 1 to 365). Custom date ranges and CSV export are not built.
+- **Not built:** importing posts made outside antro (`Importer`), per-post history charts (only the latest numbers per post are shown), Instagram reach/impressions and Facebook page-level insights, derived daily views for Instagram and Facebook.
 
 ## 15. Reliability, logging, security
 
@@ -684,7 +693,7 @@ Update state (pending step, rollback step, skipped version, history) lives in `u
 | M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. (Built 2026-12-05; replaces the M1 test upload.) |
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. (Built 2026-12-05; the verify items in `docs/meta-setup.md` still need a live run.) |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. (Built 2026-12-05; see §7.4 and §7.5 "As built in M4". The Windows toast is untested on a real PC.) |
-| M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |
+| M5 | Analytics with all-accounts, brand and per-account scope (built); Calendar and imports of outside posts (not yet) | Overview shows all accounts. |
 | M6 | HTTP API hardening, agent tokens, `antro mcp`, autonomy rules, veto windows, briefs, activity, Home/Approvals/Agents pages | An agent submits a post via MCP; under *Ask me* it waits, under *Auto unless I veto* it releases after the window; approve/veto is impossible from the agent. (Built 2026-12-05; see §12.1.) |
 | M7 | Polish: setup guide, backups, notifications settings, docs (desktop shortcut and start at sign-in shipped early, with M1) | Fresh-PC setup works by following the in-app guide. |
 | M8 | Optional Instagram release relay (§8.1 option C) | An Instagram Reel releases on time with the PC off. |

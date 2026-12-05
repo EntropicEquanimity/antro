@@ -179,6 +179,25 @@ type StatsSource interface {
 	PostStats(ctx context.Context, s Session, remoteIDs []string) ([]Snapshot, error)
 }
 
+// Metrics only some platforms report per day (stored as account-level points
+// at the day's midnight UTC).
+const (
+	MetricViewsDay        = "views_day"
+	MetricWatchMinutesDay = "watch_minutes_day"
+)
+
+// DayStats are one day's values from a platform's own report.
+type DayStats struct {
+	Day    time.Time // midnight UTC of the day
+	Values map[string]float64
+}
+
+// DailyReporter is implemented by platforms that can report a daily history
+// (YouTube Analytics), so charts have data from before antro was installed.
+type DailyReporter interface {
+	DailyStats(ctx context.Context, s Session, from, to time.Time) ([]DayStats, error)
+}
+
 // HasProblems reports whether any problem blocks.
 func HasProblems(ps []Problem) bool {
 	for _, p := range ps {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/EntropicEquanimity/antro/internal/agents"
+	"github.com/EntropicEquanimity/antro/internal/analytics"
 	"github.com/EntropicEquanimity/antro/internal/briefs"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/content"
@@ -52,7 +53,8 @@ func newAgentEnv(t *testing.T) *agentEnv {
 	os.MkdirAll(allowed, 0o700)
 	cs := content.New(content.Options{Store: st, Posts: ps, MediaDir: media, Clock: clk, AgentRoots: []string{allowed}})
 	d := Deps{Port: 7373, Store: st, Clock: clk, Platforms: reg, Content: cs, Posts: ps, Location: taipei, MediaDir: media,
-		Agents: &agents.Service{Store: st, Clock: clk}, Rules: rs, Briefs: &briefs.Service{Store: st, Clock: clk}}
+		Agents: &agents.Service{Store: st, Clock: clk}, Rules: rs, Briefs: &briefs.Service{Store: st, Clock: clk},
+		Analytics: analytics.New(analytics.Options{Store: st, Platforms: reg, Sessions: okSessions{}, Clock: clk})}
 	h := New(d)
 	return &agentEnv{d: d, dir: allowed, clk: clk, media: media, h: func(token, method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -103,7 +105,7 @@ func TestAgentTokensAndPersonOnly(t *testing.T) {
 		{"POST", "/api/v1/posts/x/approve"}, {"POST", "/api/v1/posts/x/veto"}, {"POST", "/api/v1/posts/x/cancel"},
 		{"POST", "/api/v1/posts/x/retry"}, {"POST", "/api/v1/content/x/confirm"}, {"DELETE", "/api/v1/content/x"},
 		{"POST", "/api/v1/accounts/connect"}, {"DELETE", "/api/v1/accounts/accA"}, {"POST", "/api/v1/system/stop"},
-		{"POST", "/api/v1/update/install"}, {"PUT", "/api/v1/platform-apps/google"}, {"POST", "/api/v1/agents/publisher/token"},
+		{"POST", "/api/v1/update/install"}, {"POST", "/api/v1/accounts/accA/stats"}, {"PUT", "/api/v1/platform-apps/google"}, {"POST", "/api/v1/agents/publisher/token"},
 	} {
 		if w := e.h(tok, c[0], c[1], `{"scope":"brand:brand-a","mode":"auto"}`); w.Code != 403 || errCode(w) != "person_required" {
 			t.Errorf("%s %s as agent: %d %s", c[0], c[1], w.Code, w.Body)
@@ -280,5 +282,46 @@ func TestAgentBoundaries(t *testing.T) {
 	}
 	if w := e.h("", "GET", "/api/v1/activity?actor=agent:", ""); !strings.Contains(w.Body.String(), "started") {
 		t.Fatalf("activity list: %s", w.Body)
+	}
+}
+
+func TestAnalyticsEndpoints(t *testing.T) {
+	e := newAgentEnv(t)
+	ctx := context.Background()
+	e.d.Store.Accounts().Create(ctx, store.Account{ID: "accX", BrandID: "brand-a", Platform: "x", Handle: "@e", Mode: "manual", Status: store.StatusConnected})
+	if w := e.h("", "POST", "/api/v1/accounts/accX/stats", `{"followers":-3}`); w.Code != 409 {
+		t.Fatalf("negative: %d %s", w.Code, w.Body)
+	}
+	if w := e.h("", "POST", "/api/v1/accounts/accX/stats", `{}`); w.Code != 400 {
+		t.Fatalf("missing: %d", w.Code)
+	}
+	if w := e.h("", "POST", "/api/v1/accounts/accA/stats", `{"followers":5}`); w.Code != 409 {
+		t.Fatalf("API account: %d %s", w.Code, w.Body)
+	}
+	w := e.h("", "POST", "/api/v1/accounts/accX/stats", `{"followers":58}`)
+	var rep struct {
+		Followers float64 `json:"followers"`
+		Accounts  []struct {
+			Followers float64 `json:"followers"`
+		} `json:"accounts"`
+	}
+	decode(t, w, &rep)
+	if w.Code != 200 || rep.Followers != 58 || len(rep.Accounts) != 1 {
+		t.Fatalf("set followers: %d %s", w.Code, w.Body)
+	}
+	// An agent may read everything: the report, one account, and the overview's summary.
+	a := e.h("", "POST", "/api/v1/agents", `{"name":"analyst","role":"reads numbers"}`)
+	var tok struct{ Token string }
+	decode(t, a, &tok)
+	for _, path := range []string{"/api/v1/analytics?days=7", "/api/v1/analytics?brand=brand-a", "/api/v1/accounts/accX/stats?days=90"} {
+		if w := e.h(tok.Token, "GET", path, ""); w.Code != 200 {
+			t.Errorf("agent GET %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := e.h("", "GET", "/api/v1/accounts/nope/stats", ""); w.Code != 404 {
+		t.Errorf("unknown account: %d", w.Code)
+	}
+	if w := e.h(tok.Token, "GET", "/api/v1/overview", ""); !strings.Contains(w.Body.String(), `"analytics"`) {
+		t.Errorf("overview lacks analytics: %s", w.Body)
 	}
 }

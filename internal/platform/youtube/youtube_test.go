@@ -54,6 +54,14 @@ func newFake(t *testing.T) *fakeYT {
 		}
 		io.WriteString(w, `{"items":[`+strings.Join(items, ",")+`]}`)
 	})
+	mux.HandleFunc("GET /an/reports", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("ids") != "channel==MINE" || q.Get("dimensions") != "day" || q.Get("startDate") == "" {
+			w.WriteHeader(400)
+			return
+		}
+		io.WriteString(w, `{"rows":[["2026-12-03",12,40.5],["2026-12-04",20,61]]}`)
+	})
 	mux.HandleFunc("PUT /yt/videos", func(w http.ResponseWriter, r *http.Request) {
 		var v video
 		json.NewDecoder(r.Body).Decode(&v)
@@ -151,7 +159,7 @@ func setup(t *testing.T) (*YouTube, *fakeYT, memResume, memUsage) {
 	fc := clock.NewFake(now)
 	m := quota.NewMeter(use, fc)
 	m.Define(ID, Buckets()...)
-	y := New(Options{Quota: m, Resume: res, Clock: fc, ChunkSize: 256 << 10, APIBase: f.srv.URL + "/yt", UploadBase: f.srv.URL + "/up", Retry: time.Millisecond})
+	y := New(Options{Quota: m, Resume: res, Clock: fc, ChunkSize: 256 << 10, APIBase: f.srv.URL + "/yt", AnalyticsBase: f.srv.URL + "/an", UploadBase: f.srv.URL + "/up", Retry: time.Millisecond})
 	return y, f, res, use
 }
 
@@ -368,5 +376,19 @@ func TestParseClientJSON(t *testing.T) {
 	}
 	if _, err := ParseClientJSON([]byte(`nope`)); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+func TestDailyStats(t *testing.T) {
+	y, f, _, use := setup(t)
+	days, err := y.DailyStats(context.Background(), platform.Session{Client: f.srv.Client()}, now.AddDate(0, 0, -7), now)
+	if err != nil || len(days) != 2 {
+		t.Fatalf("%v %v", err, days)
+	}
+	if days[0].Day.Format("2006-01-02") != "2026-12-03" || days[1].Values[platform.MetricViewsDay] != 20 || days[0].Values[platform.MetricWatchMinutesDay] != 40.5 {
+		t.Fatalf("%+v", days)
+	}
+	if len(use) != 0 {
+		t.Fatalf("Analytics API calls must not use Data API units: %v", use)
 	}
 }

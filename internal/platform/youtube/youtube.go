@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -70,9 +71,12 @@ type Options struct {
 	Clock     clock.Clock
 	ChunkSize int64 // upload chunk; multiple of 256 KiB. Default 8 MiB.
 	// Base URLs, overridable in tests.
-	APIBase    string        // https://www.googleapis.com/youtube/v3
-	UploadBase string        // https://www.googleapis.com/upload/youtube/v3
-	Retry      time.Duration // first retry delay; default 2s
+	APIBase string // https://www.googleapis.com/youtube/v3
+	// AnalyticsBase is the YouTube Analytics API; it has its own quota, so
+	// reports are not counted against the Data API units.
+	AnalyticsBase string        // https://youtubeanalytics.googleapis.com/v2
+	UploadBase    string        // https://www.googleapis.com/upload/youtube/v3
+	Retry         time.Duration // first retry delay; default 2s
 }
 
 // YouTube implements platform.Platform, OAuthConnector, Publisher and StatsSource.
@@ -92,6 +96,9 @@ func New(o Options) *YouTube {
 	}
 	if o.ChunkSize <= 0 {
 		o.ChunkSize = 8 << 20
+	}
+	if o.AnalyticsBase == "" {
+		o.AnalyticsBase = "https://youtubeanalytics.googleapis.com/v2"
 	}
 	if o.APIBase == "" {
 		o.APIBase = "https://www.googleapis.com/youtube/v3"
@@ -275,6 +282,40 @@ func (y *YouTube) PostStats(ctx context.Context, s platform.Session, ids []strin
 				platform.MetricViews: num(v.Statistics.ViewCount), platform.MetricLikes: num(v.Statistics.LikeCount), platform.MetricComments: num(v.Statistics.CommentCount),
 			}})
 		}
+	}
+	return out, nil
+}
+
+// DailyStats implements platform.DailyReporter with the YouTube Analytics
+// API: views and minutes watched per day for the signed-in channel.
+func (y *YouTube) DailyStats(ctx context.Context, s platform.Session, from, to time.Time) ([]platform.DayStats, error) {
+	q := url.Values{"ids": {"channel==MINE"}, "startDate": {from.UTC().Format("2006-01-02")}, "endDate": {to.UTC().Format("2006-01-02")},
+		"metrics": {"views,estimatedMinutesWatched"}, "dimensions": {"day"}, "sort": {"day"}}
+	req, err := http.NewRequestWithContext(ctx, "GET", y.o.AnalyticsBase+"/reports?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Rows [][]json.RawMessage `json:"rows"`
+	}
+	if err := do(s.Client, req, &res); err != nil {
+		return nil, err
+	}
+	var out []platform.DayStats
+	for _, r := range res.Rows {
+		if len(r) < 3 {
+			continue
+		}
+		var day string
+		var views, mins float64
+		if json.Unmarshal(r[0], &day) != nil || json.Unmarshal(r[1], &views) != nil || json.Unmarshal(r[2], &mins) != nil {
+			continue
+		}
+		d, err := time.Parse("2006-01-02", day)
+		if err != nil {
+			continue
+		}
+		out = append(out, platform.DayStats{Day: d, Values: map[string]float64{platform.MetricViewsDay: views, platform.MetricWatchMinutesDay: mins}})
 	}
 	return out, nil
 }
