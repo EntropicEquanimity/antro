@@ -5,7 +5,7 @@ html,body{margin:0}
 body{background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",Roboto,system-ui,sans-serif}
 .top{position:fixed;inset:0 0 auto 0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);z-index:2}
 .logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:18px}
-.logo-mark{width:26px;height:20px;border-radius:6px;background:linear-gradient(135deg,#ff3d6e,#7c5cff);display:grid;place-items:center;font-size:10px;color:#fff}
+.logo-mark{width:30px;height:30px;object-fit:contain}
 .ver{font-size:11px;font-weight:500;color:var(--muted)}
 .grow{flex:1}
 .pill{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:13px;color:var(--muted)}

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Page.Title}} · antro</title>
+<link rel="icon" href="/static/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/antro.css">
 <script src="/static/common.js" defer></script>
 <script src="/static/agents-bar.js" defer></script>
@@ -11,7 +13,7 @@
 </head>
 <body data-zone="{{.Zone}}">
 <header class="top">
-  <div class="logo"><span class="logo-mark">▶</span>antro <span class="ver">{{.Version}}</span></div>
+  <div class="logo"><img class="logo-mark" src="/static/logo-mark.png" alt="" width="30" height="30">antro <span class="ver">{{.Version}}</span></div>
   <div class="grow"></div>
   <a class="btn primary small" href="/content#create" title="Upload a video or a Short">+ Create</a>
   {{if .Notice}}<a class="pill notice" href="{{.NoticeHref}}"><i class="dot ok"></i>{{.Notice}}</a>{{end}}
