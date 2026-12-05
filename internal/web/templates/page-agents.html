@@ -1,0 +1,43 @@
+<div class="banner">Agents are programs like Claude Code that work for you. Each gets its own token. A token can read, make drafts and <b>submit</b> posts; it can never approve, veto, change rules or release anything. Your rules below decide what happens to a submission.</div>
+
+<section class="card" id="agents-card">
+  <div class="row between"><h2>Agents</h2><button class="btn primary small" id="agent-new">Add agent</button></div>
+  <div id="agents-list"><p class="muted">Loading…</p></div>
+</section>
+
+<section class="card" id="rules-card">
+  <h2>Release rules</h2>
+  <p class="muted small">What happens when an agent submits a post. Changing a rule only affects posts submitted afterwards.</p>
+  <div id="rules-grid"><p class="muted">Loading…</p></div>
+</section>
+
+<section class="card" id="guard-card">
+  <h2>Guardrails</h2>
+  <form id="guard-form" class="setup">
+    <div class="row">
+      <label>Shortest veto window (hours)<input name="min_veto_hours" type="number" min="0" max="72" step="0.5"></label>
+      <label>Quiet hours (no automatic approval)<input name="quiet_hours" placeholder="23:00-08:00, empty = none"></label>
+    </div>
+    <div class="row"><button class="btn" type="submit">Save guardrails</button><span class="form-msg small" id="guard-msg"></span></div>
+  </form>
+  <p class="small muted">Problems on a post (a caption too long, an account that needs reconnecting) always send it to you instead of auto-approving. Use <b>Pause agents</b> in the top bar to stop everything at once.</p>
+</section>
+
+<dialog id="agent-dialog">
+  <form method="dialog" id="agent-form">
+    <h2>Add an agent</h2>
+    <label>Name<input name="name" required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{1,31}" placeholder="publisher"></label>
+    <label>What does it do? (optional)<input name="role" placeholder="Posts the studio's finished videos"></label>
+    <p class="err small" id="agent-err"></p>
+    <div class="row end"><button class="btn ghost" id="agent-cancel">Cancel</button><button class="btn primary" id="agent-create">Create and show token</button></div>
+  </form>
+</dialog>
+<dialog id="token-dialog" class="wide">
+  <h2>Token for <span id="token-name"></span></h2>
+  <p>Copy it now. antro keeps only a fingerprint, so it can't be shown again (you can issue a new one).</p>
+  <pre id="token-value"></pre>
+  <p class="small muted">Add antro to the agent's MCP servers, for example in <code>.mcp.json</code>:</p>
+  <pre id="token-config"></pre>
+  <div class="row end"><button class="btn" id="token-copy">Copy token</button><button class="btn" id="token-copy-config">Copy config</button><button class="btn primary" id="token-close">Done</button></div>
+</dialog>
+<script src="/static/agents.js" defer></script>

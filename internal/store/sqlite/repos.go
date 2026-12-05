@@ -321,3 +321,48 @@ func (r activity) List(ctx context.Context, limit int) ([]store.Activity, error)
 	}
 	return out, rows.Err()
 }
+
+func (r activity) Find(ctx context.Context, f store.ActivityFilter) ([]store.Activity, error) {
+	q := `SELECT id, at, actor, verb, object_type, object_id, message FROM activity WHERE 1=1`
+	var args []any
+	switch {
+	case f.Actor == "agent:":
+		q += ` AND actor LIKE 'agent:%'`
+	case f.Actor != "":
+		q += ` AND actor = ?`
+		args = append(args, f.Actor)
+	}
+	if f.ObjectType != "" {
+		q += ` AND object_type = ?`
+		args = append(args, f.ObjectType)
+	}
+	if f.ObjectID != "" {
+		q += ` AND object_id = ?`
+		args = append(args, f.ObjectID)
+	}
+	if f.Before != nil {
+		q += ` AND at < ?`
+		args = append(args, ts(*f.Before))
+	}
+	if f.Limit <= 0 {
+		f.Limit = 100
+	}
+	q += ` ORDER BY at DESC, rowid DESC LIMIT ?`
+	args = append(args, f.Limit)
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.Activity
+	for rows.Next() {
+		var a store.Activity
+		var at string
+		if err := rows.Scan(&a.ID, &at, &a.Actor, &a.Verb, &a.ObjectType, &a.ObjectID, &a.Message); err != nil {
+			return nil, err
+		}
+		a.At = parseTS(at)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

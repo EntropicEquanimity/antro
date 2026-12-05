@@ -41,6 +41,9 @@ type Deps struct {
 	System    SystemControl  // stop and restart; nil leaves them out
 	MediaDir  string         // where dropped files are stored; empty leaves POST /media out
 	Updates   UpdateService  // self-update; nil leaves /update out
+	Agents    AgentsService  // agent tokens; nil = no agent access
+	Rules     RulesService   // release rules and guardrails; nil leaves them out
+	Briefs    BriefsService  // briefs; nil leaves them out
 }
 
 // New returns the root handler.
@@ -61,13 +64,14 @@ func New(d Deps) http.Handler {
 	d.mountSystem(mux)
 	d.mountMedia(mux)
 	d.mountUpdate(mux)
+	d.mountAgents(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	if d.UI != nil {
 		mux.Handle("/", d.UI)
 	}
-	return d.logRequests(LocalOnly(d.Port, mux))
+	return d.logRequests(LocalOnly(d.Port, d.authenticate(mux)))
 }
 
 func (d Deps) health(w http.ResponseWriter, r *http.Request) {

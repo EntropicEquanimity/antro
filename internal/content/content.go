@@ -31,6 +31,9 @@ type Options struct {
 	Log      *slog.Logger
 	// Probe reads a video's size and length; nil = only size and type are known.
 	Probe func(ctx context.Context, path string) (Probe, error)
+	// AgentRoots are the folders agents may attach files from (docs/SPEC.md
+	// §12). Empty = the incoming folder only. The person is not limited.
+	AgentRoots []string
 }
 
 // Probe is what a media probe found.
@@ -157,6 +160,9 @@ type ItemPatch struct {
 func (s *Service) Update(ctx context.Context, itemID string, p ItemPatch, actor string) (store.ContentItem, error) {
 	c, err := s.o.Store.Content().Get(ctx, itemID)
 	if err != nil {
+		return c, err
+	}
+	if err := s.agentGuard(ctx, c, actor); err != nil {
 		return c, err
 	}
 	if p.Kind != nil && *p.Kind != c.Kind {
@@ -292,3 +298,24 @@ func (s *Service) List(ctx context.Context, f store.ContentFilter) ([]View, erro
 
 // ErrNoFile means a media path doesn't point to a file.
 var ErrNoFile = errors.New("file not found")
+
+// agentGuard stops an agent from changing the person's items, or an item
+// that has a post past draft (withdraw it first).
+func (s *Service) agentGuard(ctx context.Context, item store.ContentItem, actor string) error {
+	if !posts.IsAgent(actor) {
+		return nil
+	}
+	if item.CreatedBy == posts.ActorPerson {
+		return refuse("person_item", "This item was made by the person; agents can't change it.")
+	}
+	list, err := s.o.Store.Posts().List(ctx, store.PostFilter{ItemID: item.ID})
+	if err != nil {
+		return err
+	}
+	for _, po := range list {
+		if !posts.AgentEditable(po.State) {
+			return refuse("not_editable", "A post of this item is already submitted or released; withdraw it before changing the item.")
+		}
+	}
+	return nil
+}

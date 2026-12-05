@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -19,6 +20,14 @@ type Config struct {
 	Server  Server  `toml:"server"`
 	Data    Data    `toml:"data"`
 	Update  Update  `toml:"update"`
+	Agents  Agents  `toml:"agents"`
+}
+
+// Agents holds limits for agent access (docs/SPEC.md §12).
+type Agents struct {
+	// MediaRoots are the folders agents may attach files from. Default: the
+	// Videos folder and D:\ (where the studio writes its renders).
+	MediaRoots []string `toml:"media_roots"`
 }
 
 // Update holds where self-updates come from (docs/SPEC.md §15.1). The
@@ -58,7 +67,15 @@ func DefaultDir() string {
 // Default returns the built-in configuration.
 func Default() Config {
 	dir := DefaultDir()
+	roots := []string{}
+	if home, err := os.UserHomeDir(); err == nil {
+		roots = append(roots, filepath.Join(home, "Videos"))
+	}
+	if runtime.GOOS == "windows" {
+		roots = append(roots, `D:\`)
+	}
 	return Config{
+		Agents:  Agents{MediaRoots: roots},
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
 		Data:    Data{Dir: dir},                                                         // MediaDir follows Dir unless set; see Load

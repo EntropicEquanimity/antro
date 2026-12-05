@@ -1,0 +1,16 @@
+<div class="banner">A brief is work you ask agents for. An agent claims it, makes a draft and reports back here.</div>
+<div class="card">
+  <h2>New brief</h2>
+  <form id="brief-form" class="setup">
+    <label>What should the agent make?<input name="title" required placeholder="Devlog about the wall jump rework"></label>
+    <div class="row">
+      <label>Format<select name="kind"><option value="">Any</option><option value="long">Video</option><option value="short">Short</option><option value="carousel">Carousel</option></select></label>
+      <label>Brand<select name="brand_id" id="brief-brand"><option value="">Any</option></select></label>
+      <label>Due<input name="due_at" type="datetime-local"></label>
+    </div>
+    <label>Notes<textarea name="notes" rows="3" placeholder="Angle, tone, what to show, links…"></textarea></label>
+    <div class="row"><button class="btn primary" type="submit">Add brief</button><span class="form-msg small" id="brief-msg"></span></div>
+  </form>
+</div>
+<div id="briefs-list"></div>
+<script src="/static/briefs.js" defer></script>
