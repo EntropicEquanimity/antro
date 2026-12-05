@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/EntropicEquanimity/antro/internal/posts"
+	"github.com/EntropicEquanimity/antro/internal/session"
 )
 
 // Who is calling (docs/SPEC.md §11.2). A request with a bearer token is that
@@ -55,7 +57,7 @@ func (d Deps) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
 		if h == "" {
-			next.ServeHTTP(w, r)
+			d.requirePerson(next, w, r)
 			return
 		}
 		tok, ok := strings.CutPrefix(h, "Bearer ")
@@ -93,4 +95,73 @@ func personOnly(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// requirePerson lets a request without a token through only if it carries
+// the session secret (docs/SPEC.md §12.1). With no session manager set the
+// old trust applies (tests, and config server.require_session = false).
+func (d Deps) requirePerson(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	if d.Session == nil {
+		next.ServeHTTP(w, r)
+		return
+	}
+	path := r.URL.Path
+	switch {
+	case path == "/api/v1/health" || strings.HasPrefix(path, "/static/"):
+		next.ServeHTTP(w, r)
+		return
+	case path == "/session/enter" && r.Method == http.MethodGet:
+		if !d.Session.Redeem(r.URL.Query().Get("code")) {
+			d.signInNeeded(w, r)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: session.CookieName, Value: d.Session.Key(), Path: "/", HttpOnly: true,
+			SameSite: http.SameSiteLaxMode, MaxAge: 10 * 365 * 24 * 3600})
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	viaCookie := false
+	ok := d.Session.Valid(r.Header.Get(session.Header))
+	if !ok {
+		if c, err := r.Cookie(session.CookieName); err == nil && d.Session.Valid(c.Value) {
+			ok, viaCookie = true, true
+		}
+	}
+	if !ok {
+		d.signInNeeded(w, r)
+		return
+	}
+	// A cookie rides along on requests another site makes; those must not change anything.
+	if viaCookie && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
+			WriteError(w, http.StatusForbidden, "forbidden_origin", "cross-site requests are refused")
+			return
+		}
+	}
+	next.ServeHTTP(w, r)
+}
+
+func (d Deps) signInNeeded(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		WriteError(w, http.StatusUnauthorized, "session_required", "antro only answers the person or an agent with a token; agents: send 'Authorization: Bearer <token>'")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+	fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>antro</title>
+<body style="font:16px system-ui;max-width:34rem;margin:15vh auto;padding:0 1rem;color:#222">
+<h1>Open antro from its shortcut</h1>
+<p>This browser isn't signed in to antro yet. Double-click the <b>antro</b> shortcut on your desktop (or run <code>antro open</code>). It opens the dashboard here, signed in.</p>
+<p style="color:#666;font-size:14px">antro does this so other programs on the PC can't act as you. If the link expired, open it again from the shortcut.</p>`)
+}
+
+// mountSession adds the call the launcher uses to open the dashboard signed in.
+func (d Deps) mountSession(mux *http.ServeMux) {
+	if d.Session == nil {
+		return
+	}
+	mux.HandleFunc("POST /api/v1/session/code", personOnly(func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, map[string]string{"path": "/session/enter?code=" + d.Session.NewCode()})
+	}))
 }

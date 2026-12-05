@@ -69,4 +69,58 @@
   if (remove) remove.addEventListener('click', async () => {
     try { await api('DELETE', '/update/token'); location.reload(); } catch (e) { msg($('#upd-msg'), e.message, true); }
   });
+
+  // ---- notifications
+  const toasts = $('#notify-toasts');
+  if (toasts) {
+    let kinds = [];
+    const draw = st => {
+      toasts.replaceChildren(...kinds.filter(k => k.ID !== 'digest').map(k => {
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.checked = !!st.toasts[k.ID]; box.dataset.kind = k.ID;
+        const l = document.createElement('label');
+        l.append(box, ' ', k.Label);
+        return l;
+      }));
+      $('#notify-digest').checked = !!st.digest;
+    };
+    const save = async () => {
+      const t = {};
+      toasts.querySelectorAll('input').forEach(b => { t[b.dataset.kind] = b.checked; });
+      try { await api('PUT', '/notifications/settings', { toasts: t, digest: $('#notify-digest').checked }); msg($('#notify-msg'), 'Saved.'); }
+      catch (e) { msg($('#notify-msg'), e.message, true); }
+    };
+    api('GET', '/notifications/settings').then(d => { kinds = d.kinds; draw(d.settings); }).catch(e => msg($('#notify-msg'), e.message, true));
+    toasts.addEventListener('change', save);
+    $('#notify-digest').addEventListener('change', save);
+    $('#notify-test').addEventListener('click', async () => {
+      try { await api('POST', '/notifications/test'); msg($('#notify-msg'), 'Sent: look at the bell' + ' and for a Windows notification.'); }
+      catch (e) { msg($('#notify-msg'), e.message, true); }
+    });
+  }
+
+  // ---- backups
+  const list = $('#backup-list');
+  if (list) {
+    const kindName = { daily: 'daily', manual: 'by you', pre: 'before an update' };
+    const draw = () => api('GET', '/backups').then(d => {
+      const mb = n => (n / 1048576).toFixed(1) + ' MB';
+      const rows = d.backups.map(b => {
+        const li = document.createElement('li');
+        const at = document.createElement('span'); at.textContent = (window.antro.fmtTime ? window.antro.fmtTime(b.at) : b.at);
+        const nm = document.createElement('code'); nm.textContent = b.name;
+        const meta = document.createElement('span'); meta.className = 'muted small'; meta.textContent = (kindName[b.kind] || b.kind) + ' · ' + mb(b.bytes);
+        li.append(at, nm, meta);
+        return li;
+      });
+      if (!rows.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'No copies yet. The first one is made shortly after antro starts.'; rows.push(li); }
+      list.replaceChildren(...rows);
+    }).catch(e => msg($('#backup-msg'), e.message, true));
+    draw();
+    $('#backup-now').addEventListener('click', async () => {
+      msg($('#backup-msg'), 'Copying…');
+      try { await api('POST', '/backups'); msg($('#backup-msg'), 'Done.'); draw(); }
+      catch (e) { msg($('#backup-msg'), e.message, true); }
+    });
+  }
 })();

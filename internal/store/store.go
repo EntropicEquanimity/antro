@@ -31,6 +31,7 @@ type Store interface {
 	Rules() RuleRepo
 	Guardrails() GuardrailRepo
 	Briefs() BriefRepo
+	Notices() NoticeRepo
 	Ping(ctx context.Context) error
 	Close() error
 }
@@ -353,4 +354,25 @@ type BriefRepo interface {
 	Get(ctx context.Context, id string) (Brief, error)
 	Create(ctx context.Context, b Brief) error
 	Update(ctx context.Context, b Brief) error
+}
+
+// Notice is one entry in the notification bell.
+type Notice struct {
+	ID, Kind, Title, Body string
+	Path                  string // dashboard page to open
+	At                    time.Time
+	ReadAt                *time.Time
+}
+
+// NoticeRepo stores the bell's notices.
+type NoticeRepo interface {
+	Add(ctx context.Context, n Notice) error
+	// List returns the notices not dismissed, newest first.
+	List(ctx context.Context, limit int) ([]Notice, error)
+	Unread(ctx context.Context) (int, error)
+	// MarkRead and Dismiss act on one notice, or on all of them when id is "".
+	MarkRead(ctx context.Context, id string, at time.Time) error
+	Dismiss(ctx context.Context, id string, at time.Time) error
+	// Prune deletes notices older than before.
+	Prune(ctx context.Context, before time.Time) error
 }

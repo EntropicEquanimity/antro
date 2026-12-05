@@ -202,3 +202,22 @@ h2.section{font-size:15px;margin:18px 0 8px;color:var(--muted)}
 .chart{width:100%;height:auto} .chart .grid-line{stroke:var(--line);stroke-width:1} .chart .axis{fill:var(--muted);font-size:10px}
 .chart .line-pt{stroke:var(--accent);stroke-width:2} .chart .dot-pt,.chart .bar-pt{fill:var(--accent)}
 .an-manual{display:flex;gap:6px;min-width:220px} .an-manual input{width:130px}
+
+/* M7: bell, notification settings, backups, setup guide */
+.bell{position:relative;font-size:16px;padding:4px 10px}
+.bell-count{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:#fff;font-size:11px;line-height:16px;text-align:center;padding:0 4px}
+.bell-pop{position:fixed;top:54px;right:16px;width:360px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:5;padding:8px}
+.bell-pop .head{display:flex;gap:12px;align-items:center;padding:4px 8px 8px}
+.bell-pop .head b{flex:1}
+.notice-row{display:flex;gap:8px;padding:8px;border-radius:8px;cursor:pointer}
+.notice-row:hover{background:var(--hover)}
+.notice-row.unread{border-left:3px solid var(--accent)}
+.notice-row .t{font-weight:600} .notice-row .b{white-space:pre-line;color:var(--muted);font-size:13px}
+.notice-row .x{margin-left:auto;background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px}
+.checks label{display:flex;gap:8px;align-items:flex-start;margin:6px 0} .checks input{width:auto;margin-top:3px}
+.backup-list{list-style:none;margin:8px 0;padding:0} .backup-list li{display:flex;gap:12px;padding:3px 0}
+.guide{list-style:none;margin:0;padding:0} .guide>li{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)} .guide>li:first-child{border-top:0}
+.guide .mark{flex:none;width:26px;height:26px;border-radius:13px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:14px}
+.guide .done .mark{background:var(--ok);border-color:var(--ok);color:#fff}
+.guide .body{flex:1} .guide h3{margin:0 0 4px;font-size:15px}
+.pad{padding:8px}
