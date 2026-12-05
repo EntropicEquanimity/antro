@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"runtime"
 
@@ -72,7 +73,7 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 			Done: a.Accounts.HasAppSecret(ctx, youtube.AppSecretName), Link: "/accounts#app-" + youtube.AppSecretName, Text: "Open the Google app step",
 			How: []string{"The Accounts page walks you through it: a Google Auth Platform project, an External app with you as test user, a Desktop app client, and the YouTube Data and Analytics APIs.", "Paste the client JSON there (or save it as google-client.json in the data folder)."}},
 		{Title: "Publish the Google app so YouTube stays connected", Why: "While the app is in Testing, Google ends the sign-in every 7 days. Publishing it ends that. You will see a one-time \"Google hasn't verified this app\" screen when you reconnect: choose Advanced, then Go to antro.",
-			Done: prefs.GooglePublished, Action: "published", External: "https://console.cloud.google.com/auth/audience", ExtText: "Open Google's Audience page",
+			Done: prefs.GooglePublished, Optional: true, Action: "published", External: "https://console.cloud.google.com/auth/audience", ExtText: "Open Google's Audience page",
 			How: []string{"On the Audience page press Publish app, then Confirm.", "Then come back and press the button below. antro stops warning you about the 7 days.", "Reconnect your channel once afterwards (Accounts) so it gets a sign-in that does not expire."}},
 		{Title: "Connect your YouTube channel", Why: "A Brand Account channel needs the External app above; sign in with the Google account that manages it.",
 			Done: connected(youtube.ID), Link: "/accounts", Text: "Open Accounts",
@@ -88,8 +89,8 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 			Done: len(ags) > 0, Link: "/agents", Text: "Open Agents",
 			How: []string{"Run: antro agent add <name> (or use the Agents page). It prints a token once and the .mcp.json to give the agent."}},
 		{Title: "Check that notifications reach you", Why: "Failed releases and posts that are due should not depend on you looking at the dashboard.",
-			Optional: true, Link: "/settings#notifications", Text: "Send a test",
-			How: []string{"Settings → Notifications → Send a test notification. You should see it in the bell and as a Windows notification."}},
+			Done: notifyTested(ctx, a), Optional: true, Link: "/settings#notifications", Text: "Send a test",
+			How: []string{"Settings → Notifications → Send a test notification. You should see it in the bell and as a Windows notification. This step turns green once a test has been sent."}},
 		{Title: "Keep antro up to date", Why: "New versions arrive by themselves from the releases page.",
 			Done: !st.Dev && st.Mode != update.Off, Optional: st.Dev, Link: "/settings#updates", Text: "Open Updates"},
 		{Title: "Backups are running", Why: "A daily copy of the database lives in the data folder.",
@@ -141,4 +142,10 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 		}
 	}
 	return p, nil
+}
+
+// notifyTested reports whether the person has sent themselves a test notification.
+func notifyTested(ctx context.Context, a *App) bool {
+	v, ok, _ := a.Store.Settings().Get(ctx, httpapi.KeyNotifyTested)
+	return ok && v == "1"
 }
