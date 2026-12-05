@@ -24,6 +24,9 @@ type BackupService interface {
 
 // mountCare adds the bell, notification settings and backups. All changes are
 // person-only: agents are never on the allowlist for these paths.
+// KeyNotifyTested is the setting that records a test notification was sent.
+const KeyNotifyTested = "setup.notify_tested"
+
 func (d Deps) mountCare(mux *http.ServeMux) {
 	if d.Notices != nil {
 		mux.HandleFunc("GET /api/v1/notices", func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +87,10 @@ func (d Deps) mountCare(mux *http.ServeMux) {
 		}))
 		mux.HandleFunc("POST /api/v1/notifications/test", personOnly(func(w http.ResponseWriter, r *http.Request) {
 			d.Notices.Send(r.Context(), "digest", "antro test notification", "If you can read this, notifications work.", "/settings#notifications")
+			// The Setup guide ticks "Check that notifications reach you" once a test was sent.
+			if err := d.Store.Settings().Set(r.Context(), KeyNotifyTested, "1"); err != nil {
+				d.Log.Warn("remembering the notification test", "err", err)
+			}
 			WriteJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 		}))
 	}
