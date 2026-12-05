@@ -83,7 +83,7 @@ func (s *Service) remind(ctx context.Context) {
 		s.event(ctx, p, p.State, p.State, ActorSystem, "reminder: time to post on "+t.Platform.Capabilities().Name)
 		s.o.Bus.Publish(events.Event{Type: "post.reminder", At: now, Actor: ActorSystem, Data: p.ID})
 		if s.o.Notify != nil {
-			s.o.Notify(Notice{Title: "Time to post on " + who, Body: title, Path: "/manual"})
+			s.o.Notify(Notice{Title: "Time to post on " + who, Body: title, Path: "/manual#post-" + p.ID})
 		}
 	}
 }
