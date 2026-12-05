@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"runtime"
 
+	"github.com/EntropicEquanimity/antro/internal/httpapi"
 	"github.com/EntropicEquanimity/antro/internal/launcher"
 	"github.com/EntropicEquanimity/antro/internal/platform/facebook"
 	"github.com/EntropicEquanimity/antro/internal/platform/instagram"
@@ -23,12 +24,23 @@ type SetupStep struct {
 	Optional   bool
 	Link, Text string   // where to do it in the dashboard
 	How        []string // short numbered instructions, shown folded
+	Action     string   // a button that records "I did this": "published" (the Google app)
+	External   string   // a link to another site that opens in a new tab
+	ExtText    string
+}
+
+// PlatformChoice is one tick box of the "Which platforms?" picker.
+type PlatformChoice struct {
+	ID, Label, Note string
+	On              bool
 }
 
 // SetupPage is the Setup guide (docs/SPEC.md §16).
 type SetupPage struct {
 	Steps       []SetupStep
 	Done, Total int
+	Choices     []PlatformChoice
+	Chosen      bool // the picker was answered before
 }
 
 func (a *App) setupPage(r *http.Request) (any, error) {
@@ -47,6 +59,7 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 		}
 		return false
 	}
+	prefs := httpapi.LoadPrefs(ctx, a.Store)
 	ags, _ := a.Agents.List(ctx)
 	st := a.Updates.Status(ctx)
 	copies := a.Backups.List()
@@ -58,6 +71,9 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 		{Title: "Google: save the app that lets antro upload to YouTube", Why: "Needed once. antro uses your own Google app, so no one else sees your channels.",
 			Done: a.Accounts.HasAppSecret(ctx, youtube.AppSecretName), Link: "/accounts#app-" + youtube.AppSecretName, Text: "Open the Google app step",
 			How: []string{"The Accounts page walks you through it: a Google Auth Platform project, an External app with you as test user, a Desktop app client, and the YouTube Data and Analytics APIs.", "Paste the client JSON there (or save it as google-client.json in the data folder)."}},
+		{Title: "Publish the Google app so YouTube stays connected", Why: "While the app is in Testing, Google ends the sign-in every 7 days. Publishing it ends that. You will see a one-time \"Google hasn't verified this app\" screen when you reconnect: choose Advanced, then Go to antro.",
+			Done: prefs.GooglePublished, Action: "published", External: "https://console.cloud.google.com/auth/audience", ExtText: "Open Google's Audience page",
+			How: []string{"On the Audience page press Publish app, then Confirm.", "Then come back and press the button below. antro stops warning you about the 7 days.", "Reconnect your channel once afterwards (Accounts) so it gets a sign-in that does not expire."}},
 		{Title: "Connect your YouTube channel", Why: "A Brand Account channel needs the External app above; sign in with the Google account that manages it.",
 			Done: connected(youtube.ID), Link: "/accounts", Text: "Open Accounts",
 			How: []string{"While the Google app is in Testing, Google ends the sign-in after 7 days: reconnect here, or publish the app to stop that."}},
@@ -79,7 +95,42 @@ func (a *App) setupPage(r *http.Request) (any, error) {
 		{Title: "Backups are running", Why: "A daily copy of the database lives in the data folder.",
 			Done: len(copies) > 0, Link: "/settings#backups", Text: "Open Backups"},
 	}
-	p := SetupPage{Steps: steps}
+	// Show only the steps for the platforms the person uses.
+	uses := func(ids ...string) bool {
+		for _, id := range ids {
+			if prefs.Uses(id) {
+				return true
+			}
+		}
+		return false
+	}
+	hide := map[string]bool{}
+	if !uses(youtube.ID) {
+		hide["Google: save the app that lets antro upload to YouTube"] = true
+		hide["Publish the Google app so YouTube stays connected"] = true
+		hide["Connect your YouTube channel"] = true
+	}
+	if !uses(instagram.ID, facebook.ID) {
+		hide["Meta: save the app for Instagram and Facebook"] = true
+		hide["Connect Instagram and Facebook"] = true
+	}
+	if !uses(x.ID, tiktok.ID) {
+		hide["Add your X and TikTok accounts"] = true
+	}
+	var shown []SetupStep
+	for _, st := range steps {
+		if !hide[st.Title] {
+			shown = append(shown, st)
+		}
+	}
+	steps = shown
+	p := SetupPage{Steps: steps, Chosen: prefs.Chosen, Choices: []PlatformChoice{
+		{ID: "youtube", Label: "YouTube", Note: "antro uploads for you", On: prefs.Uses("youtube")},
+		{ID: "x", Label: "X", Note: "antro prepares a kit, you post", On: prefs.Uses("x")},
+		{ID: "tiktok", Label: "TikTok", Note: "antro prepares a kit, you post", On: prefs.Uses("tiktok")},
+		{ID: "instagram", Label: "Instagram", Note: "needs a Meta app (set up later)", On: prefs.Uses("instagram")},
+		{ID: "facebook", Label: "Facebook", Note: "needs a Meta app (set up later)", On: prefs.Uses("facebook")},
+	}}
 	for _, s := range steps {
 		if s.Optional && !s.Done {
 			continue

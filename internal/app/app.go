@@ -220,7 +220,10 @@ func New(ctx context.Context, cfg config.Config, logOut io.Writer) (*App, error)
 	}, cfg.Update.Repo)
 
 	apps := []httpapi.AppDef{
-		{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle},
+		{Name: youtube.AppSecretName, Label: "Google (YouTube)", Platforms: []string{youtube.ID}, Check: checkGoogle,
+			Find: func() (httpapi.FoundFile, bool) {
+				return findDownloadedClient(downloadDirs(), checkGoogle, a.Clock.Now())
+			}},
 		{Name: meta.AppSecretName, Label: "Meta (Instagram and Facebook)", Platforms: []string{instagram.ID, facebook.ID}, Check: checkMeta},
 	}
 	ui, err := web.New(web.Options{Version: version.Version, Location: cfg.Location(), Clock: a.Clock, Status: a.status, Log: a.Log,
@@ -329,6 +332,7 @@ func (a *App) Serve(ctx context.Context, ready func()) error {
 	stopWatch := a.Notices.Watch()
 	defer stopWatch()
 	go a.Notices.Run(a.work)
+	go a.watchExpiry(a.work)
 	go a.Backups.Run(a.work)
 	_ = a.Store.Notices().Prune(a.work, a.Clock.Now().AddDate(0, -3, 0))
 	a.Updates.Started(a.work)
@@ -383,6 +387,11 @@ func (a *App) close() {
 // notice is the header link shown on every page when an update waits for
 // the person.
 func (a *App) notice(ctx context.Context) (string, string) {
+	for _, e := range a.expiringSignIns(ctx) {
+		if e.Left <= warnBefore {
+			return expiryText(e), "/accounts?reconnect=" + e.Account.ID
+		}
+	}
 	st := a.Updates.Status(ctx)
 	switch {
 	case st.Ready != "" && st.Mode != update.Auto:

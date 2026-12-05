@@ -13,6 +13,11 @@ type AccountsPage struct {
 	Brands        []BrandCard
 	Quota         []QuotaCard
 	Zone          string
+	Reconnect     string    // account id the header link asked to reconnect
+	Published     bool      // the Google app is published (no 7-day expiry)
+	ShowMeta      bool      // Instagram/Facebook chosen in the platform picker
+	MoreApps      []AppCard // apps for platforms not chosen, folded under "More platforms"
+	Found         string    // name of a client file found in Downloads, "" = none
 }
 
 // AppCard is a platform app the person sets up once.
@@ -57,7 +62,9 @@ type AccountCard struct {
 	HasStats                  bool
 	LastSync                  *time.Time
 	CanUpload                 bool
-	Manual                    bool // posts are made by hand (X, TikTok)
+	Manual                    bool   // posts are made by hand (X, TikTok)
+	Expiry                    string // "ends in 2 days" while the Google app is in Testing, else ""
+	Expiring                  bool   // within a day of ending (or ended): offer Reconnect
 }
 
 // QuotaCard is one quota bucket.

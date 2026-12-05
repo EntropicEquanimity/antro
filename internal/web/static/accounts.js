@@ -99,6 +99,73 @@
     catch (err) { alertBox(err.message); }
   }));
 
+  // Google app wizard: one step at a time. The person ticks each step (antro
+  // cannot see inside Google's pages); the last one ticks itself when the file is saved.
+  $$('.gwiz').forEach(ol => {
+    const steps = $$('li', ol), nav = $('[data-wiz-nav="' + ol.dataset.wiz + '"]');
+    const key = 'antro.wiz.' + ol.dataset.wiz;
+    let i = Math.min(Number(localStorage.getItem(key)) || 0, steps.length - 1);
+    const next = $('[data-wiz-next]', nav), back = $('[data-wiz-back]', nav), count = $('[data-wiz-count]', nav);
+    let skip = null;
+    function show() {
+      steps.forEach((li, n) => li.classList.toggle('hidden', n !== i));
+      count.textContent = 'Step ' + (i + 1) + ' of ' + steps.length;
+      back.classList.toggle('hidden', i === 0);
+      next.classList.toggle('hidden', i === steps.length - 1);
+      if (i === 3 && !skip) { // the "Publish app" step
+        skip = document.createElement('button'); skip.type = 'button'; skip.className = 'btn ghost small'; skip.textContent = 'Skip (use test users)';
+        skip.addEventListener('click', () => go(1)); next.before(skip);
+      }
+      if (skip) skip.classList.toggle('hidden', i !== 3);
+      next.textContent = i === 3 ? 'I published it, next' : 'Done, next step';
+      localStorage.setItem(key, String(i));
+    }
+    async function go(d, confirmed) {
+      if (d > 0 && i === 3 && confirmed) {
+        try { await api('PUT', '/prefs', { google_published: true }); } catch (_) { /* the Setup guide can record it later */ }
+      }
+      i = Math.max(0, Math.min(steps.length - 1, i + d)); show();
+    }
+    next.addEventListener("click", () => go(1, true));
+    back.addEventListener('click', () => go(-1));
+    nav.classList.remove('hidden'); show();
+  });
+
+  // Google app file: found in Downloads, or dropped on the page.
+  $$('[data-found]').forEach(async box => {
+    const name = box.dataset.found;
+    try {
+      const r = await api('GET', '/platform-apps/' + name + '/found');
+      if (!r.found) return;
+      $('[data-found-name]', box).textContent = r.name;
+      box.classList.remove('hidden');
+    } catch (_) { /* no lookup available: the drop box still works */ }
+    $('[data-use-found]', box).addEventListener('click', async () => {
+      const m = $('.form-msg', box); m.textContent = 'Saving…';
+      try { await api('POST', '/platform-apps/' + name + '/found'); localStorage.setItem('antro.wiz.' + name, '4'); location.reload(); }
+      catch (err) { m.textContent = err.message; m.className = 'form-msg small err'; }
+    });
+  });
+  $$('[data-drop-app]').forEach(z => {
+    const st = $('.drop-status', z);
+    ['dragenter', 'dragover'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.remove('over'); }));
+    z.addEventListener('drop', async e => {
+      const f = e.dataTransfer.files[0];
+      if (!f) return;
+      st.textContent = 'Saving ' + f.name + '…'; st.classList.remove('err');
+      try { await api('PUT', '/platform-apps/' + z.dataset.dropApp, await f.text(), true); location.reload(); }
+      catch (err) { st.textContent = err.message; st.classList.add('err'); }
+    });
+  });
+
+  // "Reconnect" from the header link or a notification: start the sign-in at once.
+  const rc = $('#reconnect-note');
+  if (rc) {
+    const b = $('[data-reconnect-id="' + rc.dataset.reconnect + '"]');
+    if (b) b.click(); else rc.textContent = 'That channel is not waiting for a reconnect.';
+  }
+
   function alertBox(text) {
     let el = $('#page-alert');
     if (!el) {
