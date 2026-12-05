@@ -23,6 +23,10 @@ type Store interface {
 	UploadSessions() UploadSessionRepo
 	Stats() StatsRepo
 	Activity() ActivityRepo
+	Content() ContentRepo
+	Media() MediaRepo
+	Posts() PostRepo
+	PostEvents() PostEventRepo
 	Ping(ctx context.Context) error
 	Close() error
 }
@@ -140,4 +144,118 @@ type Activity struct {
 type ActivityRepo interface {
 	Add(ctx context.Context, a Activity) error
 	List(ctx context.Context, limit int) ([]Activity, error)
+}
+
+// ContentItem is one thing the person wants to release: a long video, a
+// Short or a carousel, with its base metadata. Posts send it to accounts.
+type ContentItem struct {
+	ID, Kind, Title, Description string
+	Tags                         []string
+	BrandID                      string // "" = no brand
+	Notes, CreatedBy             string
+	SourceRef                    string // where an agent made it, e.g. "studio:<project id>"
+	CreatedAt, UpdatedAt         time.Time
+}
+
+// ContentFilter narrows a content list. Zero values match everything.
+type ContentFilter struct {
+	Kind      string
+	BrandID   string
+	Query     string // matches title or description
+	SourceRef string
+	Limit     int
+}
+
+// ContentRepo stores content items.
+type ContentRepo interface {
+	List(ctx context.Context, f ContentFilter) ([]ContentItem, error)
+	Get(ctx context.Context, id string) (ContentItem, error)
+	Create(ctx context.Context, c ContentItem) error
+	Update(ctx context.Context, c ContentItem) error
+	Delete(ctx context.Context, id string) error
+}
+
+// Media roles.
+const (
+	RoleMain      = "main"
+	RoleThumbnail = "thumbnail"
+	RoleSlide     = "carousel_slide"
+)
+
+// Media is one file of a content item, kept in antro's media library.
+type Media struct {
+	ID, ItemID     string
+	Position       int
+	Path, Filename string
+	Bytes          int64
+	SHA256, Mime   string
+	Width, Height  int
+	DurationMS     int64
+	Role           string
+	CreatedAt      time.Time
+}
+
+// MediaRepo stores media records (the files live in the media library).
+type MediaRepo interface {
+	ListByItem(ctx context.Context, itemID string) ([]Media, error)
+	Get(ctx context.Context, id string) (Media, error)
+	Add(ctx context.Context, m Media) error
+	Delete(ctx context.Context, id string) error
+}
+
+// Post is one content item going to one account.
+type Post struct {
+	ID, ItemID, AccountID string
+	State, ScheduleMode   string
+	ReleaseAt             *time.Time
+	Title, Caption        string         // "" = inherit from the item
+	Settings              map[string]any // platform target fields
+	PlatformPostID        string
+	Permalink             string
+	RemoteState           string
+	Error                 string
+	Attempts              int
+	NextAttemptAt         *time.Time
+	ConfirmedAt           *time.Time
+	ConfirmedBy           string
+	PublishedAt           *time.Time
+	CreatedBy             string
+	CreatedAt, UpdatedAt  time.Time
+	SubmittedBy           string
+	SubmittedAt           *time.Time
+	AutoApproveAt         *time.Time
+	VetoNote, Rationale   string
+}
+
+// PostFilter narrows a post list. Zero values match everything.
+type PostFilter struct {
+	ItemID    string
+	AccountID string
+	States    []string
+	From, To  *time.Time // release_at range
+	Limit     int
+}
+
+// PostRepo stores posts.
+type PostRepo interface {
+	List(ctx context.Context, f PostFilter) ([]Post, error)
+	Get(ctx context.Context, id string) (Post, error)
+	Create(ctx context.Context, p Post) error
+	Update(ctx context.Context, p Post) error
+	Delete(ctx context.Context, id string) error
+	CountByAccount(ctx context.Context, accountID string) (int, error)
+}
+
+// PostEvent is one line in a post's timeline.
+type PostEvent struct {
+	ID, PostID       string
+	At               time.Time
+	FromState, State string
+	Actor, Message   string
+}
+
+// PostEventRepo stores post timelines.
+type PostEventRepo interface {
+	Add(ctx context.Context, e PostEvent) error
+	List(ctx context.Context, postID string) ([]PostEvent, error)
 }

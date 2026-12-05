@@ -172,12 +172,13 @@ account        id, brand_id, platform, handle, display_name, avatar_url,
 credential     account_id, kind (oauth_refresh|page_token|user_token), ciphertext (DPAPI),
                expires_at, scopes, updated_at
 content_item   id, kind (long|short|carousel), title, description, tags[], brand_id (nullable),
-               notes, created_by (person|agent:<name>), created_at, updated_at
+               notes, created_by (person|agent:<name>), source_ref (e.g. studio:<project id>), created_at, updated_at
 media          id, item_id, position, path, filename, bytes, sha256, mime,
                width, height, duration_ms, role (main|thumbnail|carousel_slide)
 post           id, item_id, account_id, state (see §5), schedule_mode (now|platform|app|manual),
                release_at, caption, title, settings_json (platform-specific target fields),
-               platform_post_id, permalink, error, attempts, confirmed_at, published_at,
+               platform_post_id, permalink, remote_state, error, attempts, next_attempt_at (automatic retry),
+               confirmed_at, confirmed_by (person|rule), published_at,
                created_by, created_at, updated_at,
                submitted_by, submitted_at, auto_approve_at (veto window end), approved_by (person|rule),
                veto_note, rationale (agent's reason for the post, shown to the person)
@@ -455,7 +456,7 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `GET /accounts/{id}/stats?from&to&metric` | Time series | yes |
 | `GET /overview?from&to` | All-accounts summary (followers, views, top posts, upcoming) | yes |
 | `GET /content?kind&brand&state&q&page` | Content items list | yes |
-| `POST /content` | Create content item (draft) | yes |
+| `POST /content` | Create a content item in one call: `{kind, title, description, tags, brand_id, source_ref, media:[{path, role}], posts:[{account_id, title?, caption?, settings, release_at}]}`. Nothing is kept if any part fails. | yes |
 | `GET /content/{id}` | Item with media and posts | yes |
 | `PATCH /content/{id}` | Edit item (only while all its posts are DRAFT, for agents) | yes (drafts only) |
 | `POST /content/{id}/media` | Add media by local file path or multipart upload | yes |
@@ -481,7 +482,8 @@ Base: `http://127.0.0.1:7373/api/v1`. JSON in and out. Listens on loopback only;
 | `GET /platform-apps`, `PUT /platform-apps/{name}` | Platform app setup status; save an app's client JSON (sealed) | read only |
 | `POST /accounts/connect` | Start a sign-in `{platform, brand_id}` → `{auth_url}`; the browser returns to `/oauth/{provider}/callback` | person only |
 | `POST /accounts/{id}/sync`, `DELETE /accounts/{id}` | Refresh profile and stats; disconnect | sync: yes; delete: person only |
-| `POST /accounts/{id}/uploads`, `GET /uploads[/{id}]` | M1 test upload of a local file with progress (replaced by posts in M2) | person only |
+| `GET /posts/{id}`, `POST /posts/{id}/unconfirm`, `POST /posts/{id}/push` | One post with its problems and plan; take a confirmed or failed post back to draft; apply saved changes to a post the platform already holds (title, description, release time, settings) | get: yes; others person only |
+| `GET /media/{id}/file` | A media file from the library (dashboard preview) | yes |
 | `GET /events/stream` | Server-sent events for live progress | dashboard only |
 | `GET /health` | Liveness, version, and an `instance` id that changes on every start | yes |
 | `GET /update`, `PUT /update/settings`, `PUT`/`DELETE /update/token`, `POST /update/check`, `POST /update/install`, `POST /update/rollback` | Self-update status and controls (§15.1); install and rollback answer 202 then restart | status: yes; the rest person only |
@@ -655,7 +657,7 @@ Update state (pending step, rollback step, skipped version, history) lives in `u
 | M0 | Repo skeleton, config, SQLite + migrations, DPAPI vault, `serve` with empty dashboard shell and `/health` | `antro serve` opens a styled empty dashboard. |
 | M1 | YouTube module: connect both channels, upload private, schedule with publishAt, stats; verify quota cost. Plus desktop shortcut and start at sign-in. | A scheduled video goes public with the PC off. (Built; waiting on the person's Google setup to prove it live.) |
 | U1 | Self-update (§15.1): release workflow, `internal/update`, Settings → Updates, token in vault, rollback | Pushing a `v*` tag updates antro on the PC by itself (or after "Install now"), and `antro rollback` restores the previous build. |
-| M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. |
+| M2 | Content items, posts, state machine, Create wizard, Content page, Content detail, Confirm | The person creates and schedules a YouTube video entirely from the UI. (Built 2026-12-05; replaces the M1 test upload.) |
 | M3 | Meta modules: connect, Instagram Reels/carousels app-held, Facebook video/Reels/photos, insights; verify Reels scheduling and image upload route | A short goes to YouTube, Instagram and Facebook from one Confirm. |
 | M4 | Manual platforms: kits, Manual queue, toasts | X and TikTok kits appear on time and can be logged. |
 | M5 | Dashboard, Calendar, Analytics with all-accounts and per-account scope; imports of outside posts | Overview shows all accounts. |

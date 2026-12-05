@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Page.Title}} · antro</title>
 <link rel="stylesheet" href="/static/antro.css">
+<script src="/static/common.js" defer></script>
 </head>
-<body>
+<body data-zone="{{.Zone}}">
 <header class="top">
   <div class="logo"><span class="logo-mark">▶</span>antro <span class="ver">{{.Version}}</span></div>
   <div class="grow"></div>
+  <a class="btn primary small" href="/content#create" title="Upload a video or a Short">+ Create</a>
   {{if .Notice}}<a class="pill notice" href="{{.NoticeHref}}"><i class="dot ok"></i>{{.Notice}}</a>{{end}}
   <span class="pill"><i class="dot idle"></i>No agents connected yet</span>
   <button class="btn ghost small" id="sys-restart" title="Stop antro and start it again">Restart</button>
@@ -34,7 +36,7 @@
 <main>
   <h1>{{.Page.Title}}</h1>
   {{if eq .Page.Slug "home"}}
-  <div class="banner">antro is running. Milestone M1 is here: set up the Google app and connect your YouTube channels on the <a href="/accounts">Accounts</a> page, then try a scheduled test upload.</div>
+  <div class="banner">antro is running. Milestone M2 is here: press <a href="/content#create">Create</a> to upload a video or a Short, pick the accounts it goes to, schedule it and confirm. Everything you have made is on the <a href="/content">Content</a> page.</div>
   <div class="grid">
     <div class="card"><h2>System</h2>
       <dl class="kv">{{range .Status}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}</dl>
@@ -44,7 +46,7 @@
         <li class="done">M0 · App shell, database, secret vault</li>
         <li class="done">M1 · YouTube: connect, upload, schedule</li>
         <li class="done">U1 · Self-update from GitHub releases</li>
-        <li>M2 · Content, posts, create flow, confirm</li>
+        <li class="done">M2 · Content, posts, create flow, confirm</li>
         <li>M6 · Agents: tokens, MCP, release rules, veto windows, briefs</li>
         <li>M3 · Instagram and Facebook</li>
         <li>M4 · X and TikTok kits</li>

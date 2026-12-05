@@ -346,8 +346,10 @@ func (s *Service) Check(ctx context.Context, accountID string, err error) error 
 	return err
 }
 
-// Disconnect forgets an account's credentials and removes it from antro. The
-// channel itself is untouched; access can be removed on the platform side too.
+// Disconnect forgets an account's credentials and removes it from antro. An
+// account that has posts is kept as "not connected" so their history stays;
+// connecting it again picks it back up. The channel itself is untouched;
+// access can be removed on the platform side too.
 func (s *Service) Disconnect(ctx context.Context, accountID string) error {
 	a, err := s.o.Store.Accounts().Get(ctx, accountID)
 	if err != nil {
@@ -357,7 +359,15 @@ func (s *Service) Disconnect(ctx context.Context, accountID string) error {
 	if err := s.o.Store.Credentials().DeleteAll(ctx, accountID); err != nil {
 		return err
 	}
-	if err := s.o.Store.Accounts().Delete(ctx, accountID); err != nil {
+	if n, err := s.o.Store.Posts().CountByAccount(ctx, accountID); err != nil {
+		return err
+	} else if n > 0 {
+		a.Status = store.StatusNotConnected
+		err = s.o.Store.Accounts().Update(ctx, a)
+	} else {
+		err = s.o.Store.Accounts().Delete(ctx, accountID)
+	}
+	if err != nil {
 		return err
 	}
 	s.log(ctx, "person", "disconnected", a, "disconnected "+a.Platform+" "+a.DisplayName)
