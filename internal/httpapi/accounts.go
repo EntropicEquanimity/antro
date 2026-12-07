@@ -36,6 +36,7 @@ type AccountsService interface {
 type BrandsService interface {
 	Create(ctx context.Context, name, color string) (store.Brand, error)
 	Update(ctx context.Context, brandID, name, color string) (store.Brand, error)
+	UpdateProfile(ctx context.Context, brandID string, profile store.BrandProfile) (store.Brand, error)
 }
 
 // QuotaReporter reports API quota (quota.Meter).
@@ -68,6 +69,7 @@ func (d Deps) mountAccounts(mux *http.ServeMux) {
 	if d.Brands != nil {
 		mux.HandleFunc("POST /api/v1/brands", d.createBrand)
 		mux.HandleFunc("PATCH /api/v1/brands/{id}", d.updateBrand)
+		mux.HandleFunc("PUT /api/v1/brands/{id}/profile", personOnly(d.updateBrandProfile))
 	}
 	mux.HandleFunc("GET /api/v1/platforms", d.listPlatforms)
 	mux.HandleFunc("GET /api/v1/accounts", d.listAccounts)
@@ -143,6 +145,20 @@ func (d Deps) updateBrand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := d.Brands.Update(r.Context(), r.PathValue("id"), in.Name, in.Color)
+	if err != nil {
+		d.brandError(w, err)
+		return
+	}
+	WriteJSON(w, 200, b)
+}
+
+func (d Deps) updateBrandProfile(w http.ResponseWriter, r *http.Request) {
+	var in store.BrandProfile
+	if err := readJSON(r, &in); err != nil {
+		WriteError(w, 400, "bad_request", err.Error())
+		return
+	}
+	b, err := d.Brands.UpdateProfile(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		d.brandError(w, err)
 		return

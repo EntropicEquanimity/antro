@@ -63,7 +63,10 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 			return nil, err
 		}
 		for _, b := range brands {
-			bc := web.BrandCard{ID: b.ID, Name: b.Name, Color: b.Color}
+			bc := web.BrandCard{
+				ID: b.ID, Name: b.Name, Color: b.Color,
+				Profile: web.BrandProfileCard{Niche: b.Profile.Niche, Audience: b.Profile.Audience, Tone: b.Profile.Tone, Notes: b.Profile.Notes},
+			}
 			has := map[string]bool{}
 			for _, v := range views {
 				if v.BrandID != b.ID {

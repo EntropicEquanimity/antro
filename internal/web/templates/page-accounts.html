@@ -60,6 +60,16 @@
     <div class="row"><input name="name" value="{{.Name}}" maxlength="60" required><input type="color" name="color" value="{{.Color}}" title="Brand color"><button class="btn primary" type="submit">Save</button><button class="btn ghost" type="button" data-cancel>Cancel</button></div>
     <p class="form-msg small"></p>
   </form>
+  <details class="brand-profile-wrap">
+    <summary class="small muted">Brand profile (niche, audience, tone)</summary>
+    <form class="brand-profile-form" data-brand-profile="{{.ID}}">
+      <label class="small">What is this brand about?<textarea name="niche" rows="2" placeholder="Example: Indie game devlogs and cozy city builder updates">{{.Profile.Niche}}</textarea></label>
+      <label class="small">Audience<input name="audience" value="{{.Profile.Audience}}" placeholder="Who watches this brand?"></label>
+      <label class="small">Tone<input name="tone" value="{{.Profile.Tone}}" placeholder="Friendly, funny, short and punchy"></label>
+      <label class="small">Notes<textarea name="notes" rows="2" placeholder="Engine, series rules, recurring characters">{{.Profile.Notes}}</textarea></label>
+      <div class="row"><button class="btn primary small" type="submit">Save profile</button><span class="form-msg small"></span></div>
+    </form>
+  </details>
   {{range .Accounts}}
   <div class="acct" data-id="{{.ID}}">
     {{if .Avatar}}<img class="avatar" src="{{.Avatar}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="avatar ph">{{.PlatformName}}</span>{{end}}

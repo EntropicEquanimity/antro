@@ -44,10 +44,23 @@ type SettingsRepo interface {
 }
 
 // Brand groups one account per platform.
+// BrandProfile holds a brand's creative/channel identity (niche, audience, tone, languages, notes).
+// Owned by antro and read by offshoots like antro-studio.
+type BrandProfile struct {
+	Niche           string   `json:"niche,omitempty"`
+	Audience        string   `json:"audience,omitempty"`
+	Tone            string   `json:"tone,omitempty"`
+	Languages       []string `json:"languages,omitempty"`
+	ExampleChannels []string `json:"exampleChannels,omitempty"`
+	Topics          []string `json:"topics,omitempty"`
+	Notes           string   `json:"notes,omitempty"`
+}
+
 type Brand struct {
 	ID, Name, Color string
 	SortOrder       int
 	CreatedAt       time.Time
+	Profile         BrandProfile `json:"profile"`
 }
 
 // BrandRepo stores brands.

@@ -59,6 +59,22 @@
       catch (err) { const m = $('.form-msg', f); m.textContent = err.message; m.className = 'form-msg small err'; }
     });
   });
+  $$('.brand-profile-form').forEach(f => {
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const m = $('.form-msg', f);
+      m.textContent = 'Saving…';
+      try {
+        await api('PUT', '/brands/' + f.dataset.brandProfile + '/profile', {
+          niche: f.niche.value.trim(),
+          audience: f.audience.value.trim(),
+          tone: f.tone.value.trim(),
+          notes: f.notes.value.trim(),
+        });
+        m.textContent = 'Saved.'; m.className = 'form-msg small ok';
+      } catch (err) { m.textContent = err.message; m.className = 'form-msg small err'; }
+    });
+  });
   const add = $('#add-brand');
   if (add) add.addEventListener('submit', async e => {
     e.preventDefault();

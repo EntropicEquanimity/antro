@@ -101,3 +101,17 @@ func (s Service) Update(ctx context.Context, brandID, name, color string) (store
 	}
 	return b, s.Store.Brands().Update(ctx, b)
 }
+
+// UpdateProfile updates a brand's creative/channel profile (niche, audience, tone, languages, notes).
+func (s Service) UpdateProfile(ctx context.Context, brandID string, p store.BrandProfile) (store.Brand, error) {
+	b, err := s.Store.Brands().Get(ctx, brandID)
+	if err != nil {
+		return b, err
+	}
+	p.Niche = strings.TrimSpace(p.Niche)
+	p.Audience = strings.TrimSpace(p.Audience)
+	p.Tone = strings.TrimSpace(p.Tone)
+	p.Notes = strings.TrimSpace(p.Notes)
+	b.Profile = p
+	return b, s.Store.Brands().Update(ctx, b)
+}

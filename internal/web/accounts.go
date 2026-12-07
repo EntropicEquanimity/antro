@@ -38,8 +38,13 @@ type AppField struct {
 }
 
 // BrandCard groups a brand's accounts.
+type BrandProfileCard struct {
+	Niche, Audience, Tone, Notes string
+}
+
 type BrandCard struct {
 	ID, Name, Color string
+	Profile         BrandProfileCard
 	Accounts        []AccountCard
 	Connect         []ConnectLink
 	Manual          []ConnectLink // platforms added by typing the handle (X, TikTok)

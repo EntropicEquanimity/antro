@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -55,7 +56,7 @@ func notFound(err error) error {
 type brands struct{ db *sql.DB }
 
 func (r brands) List(ctx context.Context) ([]store.Brand, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, name, color, sort_order, created_at FROM brand ORDER BY sort_order, name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, color, sort_order, created_at, profile_json FROM brand ORDER BY sort_order, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +64,12 @@ func (r brands) List(ctx context.Context) ([]store.Brand, error) {
 	var out []store.Brand
 	for rows.Next() {
 		var b store.Brand
-		var c string
-		if err := rows.Scan(&b.ID, &b.Name, &b.Color, &b.SortOrder, &c); err != nil {
+		var c, pj string
+		if err := rows.Scan(&b.ID, &b.Name, &b.Color, &b.SortOrder, &c, &pj); err != nil {
 			return nil, err
 		}
 		b.CreatedAt = parseTS(c)
+		_ = json.Unmarshal([]byte(pj), &b.Profile)
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -75,21 +77,24 @@ func (r brands) List(ctx context.Context) ([]store.Brand, error) {
 
 func (r brands) Get(ctx context.Context, id string) (store.Brand, error) {
 	var b store.Brand
-	var c string
-	err := r.db.QueryRowContext(ctx, `SELECT id, name, color, sort_order, created_at FROM brand WHERE id = ?`, id).
-		Scan(&b.ID, &b.Name, &b.Color, &b.SortOrder, &c)
+	var c, pj string
+	err := r.db.QueryRowContext(ctx, `SELECT id, name, color, sort_order, created_at, profile_json FROM brand WHERE id = ?`, id).
+		Scan(&b.ID, &b.Name, &b.Color, &b.SortOrder, &c, &pj)
 	b.CreatedAt = parseTS(c)
+	_ = json.Unmarshal([]byte(pj), &b.Profile)
 	return b, notFound(err)
 }
 
 func (r brands) Create(ctx context.Context, b store.Brand) error {
-	_, err := r.db.ExecContext(ctx, `INSERT INTO brand(id, name, color, sort_order, created_at) VALUES(?,?,?,?,?)`,
-		b.ID, b.Name, b.Color, b.SortOrder, ts(b.CreatedAt))
+	pj, _ := json.Marshal(b.Profile)
+	_, err := r.db.ExecContext(ctx, `INSERT INTO brand(id, name, color, sort_order, created_at, profile_json) VALUES(?,?,?,?,?,?)`,
+		b.ID, b.Name, b.Color, b.SortOrder, ts(b.CreatedAt), string(pj))
 	return err
 }
 
 func (r brands) Update(ctx context.Context, b store.Brand) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE brand SET name=?, color=?, sort_order=? WHERE id=?`, b.Name, b.Color, b.SortOrder, b.ID)
+	pj, _ := json.Marshal(b.Profile)
+	res, err := r.db.ExecContext(ctx, `UPDATE brand SET name=?, color=?, sort_order=?, profile_json=? WHERE id=?`, b.Name, b.Color, b.SortOrder, string(pj), b.ID)
 	if err != nil {
 		return err
 	}

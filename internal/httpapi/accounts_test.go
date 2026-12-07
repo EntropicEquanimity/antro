@@ -114,6 +114,12 @@ func (fakeBrands) Update(_ context.Context, id, name, color string) (store.Brand
 	}
 	return store.Brand{ID: id, Name: name}, nil
 }
+func (fakeBrands) UpdateProfile(_ context.Context, id string, p store.BrandProfile) (store.Brand, error) {
+	if id == "nope" {
+		return store.Brand{}, store.ErrNotFound
+	}
+	return store.Brand{ID: id, Profile: p}, nil
+}
 
 func TestBrandEndpoints(t *testing.T) {
 	d := Deps{Port: 7373, Store: fakeStore{}, Accounts: &fakeAccounts{secrets: map[string][]byte{}}, Brands: fakeBrands{}}
