@@ -1,4 +1,4 @@
-# antro and antro studio: downloads
+﻿# antro and antro studio: downloads
 
 This page is for you if you just want to install the apps. You do not need to know anything about computers or code.
 
@@ -11,12 +11,15 @@ You can use either one alone, but they work best together. Both only work on **W
 
 ## Step 1: Download the installer
 
-1. Click **Releases** on the right side of this page (or [open it here](../../releases)).
-2. Find the newest release for the app you want. The names start with **antro-** (the control room) or **antro-studio** (the video maker).
-3. Scroll down to **Assets** and click the file that ends in **Setup.exe**:
+1. Open the page for the app you want:
+   - **antro** (the control room): [github.com/EntropicEquanimity/antro/releases/latest](https://github.com/EntropicEquanimity/antro/releases/latest)
+   - **antro studio** (the video maker): [github.com/EntropicEquanimity/antro-studio/releases/latest](https://github.com/EntropicEquanimity/antro-studio/releases/latest)
+2. Scroll down to **Assets** and click the file that ends in **Setup.exe**:
    - for antro: **AntroSetup.exe**
    - for antro studio: **AntroStudioSetup.exe**
-4. Ignore every other file. They are for computers, not for you. "Source code" is not for you either.
+3. Ignore every other file. They are for computers, not for you. "Source code" is not for you either.
+
+Always use the pages above. This page's **Releases** list only keeps older copies for a while.
 
 ## Step 2: Install
 
