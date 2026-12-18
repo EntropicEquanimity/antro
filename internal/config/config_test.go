@@ -47,3 +47,28 @@ func TestValidate(t *testing.T) {
 		t.Fatal("expected time zone error")
 	}
 }
+
+func TestDefaultUpdateIsOwnRepo(t *testing.T) {
+	cfg, err := Load(filepath.Join(t.TempDir(), "nope.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Update.Repo != "EntropicEquanimity/antro" || cfg.Update.TagPrefix != "" {
+		t.Fatalf("unexpected update defaults: %+v", cfg.Update)
+	}
+}
+
+func TestLegacyUpdateRepoIsAliased(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.toml")
+	body := "[update]\nrepo = 'entropicequanimity/Antro-Releases'\ntag_prefix = 'antro-'\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Update.Repo != "EntropicEquanimity/antro" || cfg.Update.TagPrefix != "" {
+		t.Fatalf("legacy repo not switched: %+v", cfg.Update)
+	}
+}

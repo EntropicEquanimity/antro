@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -30,12 +31,13 @@ type Agents struct {
 	MediaRoots []string `toml:"media_roots"`
 }
 
-// Update holds where self-updates come from (docs/SPEC.md §15.1). The
-// GitHub token lives in the vault, not here.
+// Update holds where self-updates come from (docs/SPEC.md §15.1). By default
+// antro reads the releases of its own repo; no token is needed because the repo
+// is public. An optional GitHub token lives in the vault, not here.
 type Update struct {
 	Repo      string `toml:"repo"`       // owner/name of the GitHub repo whose releases antro installs
 	APIBase   string `toml:"api_base"`   // GitHub API address; only changed for testing
-	TagPrefix string `toml:"tag_prefix"` // antro's tags in the shared releases repo
+	TagPrefix string `toml:"tag_prefix"` // tags are v0.3.6 in antro's own repo, so empty by default
 }
 
 // General holds person-facing preferences.
@@ -81,8 +83,8 @@ func Default() Config {
 		Agents:  Agents{MediaRoots: roots},
 		General: General{TimeZone: "Asia/Taipei"},
 		Server:  Server{Port: 7373, OpenBrowser: true},
-		Data:    Data{Dir: dir},                                                         // MediaDir follows Dir unless set; see Load
-		Update:  Update{Repo: "EntropicEquanimity/antro-releases", TagPrefix: "antro-"}, // public, binaries of antro and its offshoots
+		Data:    Data{Dir: dir},                                          // MediaDir follows Dir unless set; see Load
+		Update:  Update{Repo: "EntropicEquanimity/antro", TagPrefix: ""}, // releases are published in antro's own (public) repo with plain v tags
 	}
 }
 
@@ -97,6 +99,11 @@ func Load(path string) (Config, error) {
 	}
 	if _, err := toml.DecodeFile(path, &cfg); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return cfg, fmt.Errorf("reading %s: %w", path, err)
+	}
+	// Older installs may still name the shared releases repo (tags antro-v...).
+	// Releases now live in antro's own repo with plain v tags.
+	if strings.EqualFold(cfg.Update.Repo, "EntropicEquanimity/antro-releases") {
+		cfg.Update.Repo, cfg.Update.TagPrefix = "EntropicEquanimity/antro", ""
 	}
 	if cfg.Data.MediaDir == "" {
 		cfg.Data.MediaDir = filepath.Join(cfg.Data.Dir, "media")

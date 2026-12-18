@@ -1,13 +1,14 @@
 # Pushing a v* tag (for example v0.2.0) builds antro.exe, signs SHA256SUMS,
-# and publishes the release twice: here (private, with notes) and in the
-# public releases-only repo that running copies of antro update from
-# (docs/SPEC.md §15.1). A tag with a dash (v0.2.0-beta.1) is a pre-release.
+# and publishes the release here. This repo is public, and running copies of
+# antro update from these releases (docs/SPEC.md §15.1). A tag with a dash
+# (v0.2.0-beta.1) is a pre-release.
 #
 # One-time setup in this repo's Settings → Secrets and variables → Actions:
 #   secret   SIGNING_KEY     from `antro release-key`
 #   variable RELEASE_PUBKEY  from `antro release-key`
-#   secret   RELEASES_TOKEN  fine-grained token, Contents read/write on the releases repo
-#   variable RELEASES_REPO   optional, default EntropicEquanimity/antro-releases
+# Optional, only for the temporary antro-releases bridge and front page:
+#   secret   RELEASES_TOKEN  fine-grained token, Contents read/write on the bridge repo
+#   variable RELEASES_REPO   default EntropicEquanimity/antro-releases
 name: release
 
 on:
@@ -112,7 +113,7 @@ jobs:
           name: installer
           path: dist
       # The setup exe is listed first, and the notes start with plain "how to install" steps.
-      - name: Publish here (private)
+      - name: Publish here
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -121,21 +122,27 @@ jobs:
           gh release create "$TAG" dist/AntroSetup.exe dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
             --verify-tag --notes-file tools/installer/RELEASE-HEADER.md --generate-notes $pre
           gh release view "$TAG" --json body --jq .body > dist/notes.md
-      - name: Publish to the public releases repo
+      # Bridge: copies installed before this change still check antro-releases
+      # (tags antro-v...). Runs only while RELEASES_TOKEN exists. Delete the
+      # secret and this step once installs are on a version from this change.
+      - name: "Bridge: also publish to antro-releases"
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::warning::RELEASES_TOKEN is not set; skipped the public release"; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::RELEASES_TOKEN is not set; skipped the antro-releases bridge"; exit 0; fi
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
-          # Private PR links in the notes would 404 there; keep the text.
+          # Links to this repo's PRs are kept as text only there.
           sed -E 's#https://github.com/[^ )]+##g' dist/notes.md > dist/public-notes.md
-          # The releases repo is shared by antro and its offshoots, so tags
-          # carry the app: v0.2.0 here becomes antro-v0.2.0 there, and no app
-          # claims the repo's "Latest" badge.
           gh release create "antro-$TAG" dist/AntroSetup.exe dist/antro.exe dist/SHA256SUMS dist/SHA256SUMS.sig \
             --repo "$RELEASES_REPO" --title "antro $TAG" --notes-file dist/public-notes.md --latest=false $pre
-          # Keep the releases repo's front page (plain-language guide for both apps) in step.
+      # antro-releases also hosts the Pages site (privacy and terms), so its
+      # front page stays in step with docs/releases-README.md.
+      - name: "Update the antro-releases front page"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::RELEASES_TOKEN is not set; skipped the front page"; exit 0; fi
           sha=$(gh api "repos/$RELEASES_REPO/contents/README.md" -q .sha 2>/dev/null || true)
           gh api -X PUT "repos/$RELEASES_REPO/contents/README.md" -f message="Update README" \
             -f content="$(base64 -w0 docs/releases-README.md)" ${sha:+-f sha="$sha"} >/dev/null \

@@ -42,8 +42,9 @@ func (r Release) Asset(name string) (Asset, bool) {
 var (
 	// ErrNoRelease means the repo has no (matching) release yet.
 	ErrNoRelease = errors.New("no release has been published yet")
-	// ErrNoToken means the repo is private and no GitHub token was entered.
-	ErrNoToken = errors.New("the releases repo is private: enter a GitHub token in Settings → Updates")
+	// ErrNoToken means GitHub refused an anonymous read: the repo may be private
+	// and no GitHub token was entered.
+	ErrNoToken = errors.New("can't read the releases (the repo may be private): enter a GitHub token in Settings → Updates")
 	// ErrBadToken means GitHub refused the token.
 	ErrBadToken = errors.New("GitHub did not accept the token; check it hasn't expired and has Contents: read-only on the antro repo")
 	// ErrNoAccess means the token works but can't see the repo.
@@ -60,11 +61,11 @@ type Source interface {
 	CheckAccess(ctx context.Context, token string) error
 }
 
-// GitHubReleases reads releases of a (private) GitHub repo with a
-// fine-grained token that has Contents: read-only.
+// GitHubReleases reads releases of a GitHub repo. A public repo needs no token;
+// for a private one, use a fine-grained token with Contents: read-only.
 type GitHubReleases struct {
 	Repo      string // owner/name
-	TagPrefix string // this app's tags in a shared releases repo, e.g. "antro-"
+	TagPrefix string // empty for antro's own v tags (v0.3.6); only a shared repo needs e.g. "antro-"
 	APIBase   string // default https://api.github.com
 	HTTP      *http.Client
 }
@@ -88,7 +89,7 @@ func (g GitHubReleases) get(ctx context.Context, token, path, accept string) (*h
 	if err != nil {
 		return nil, err
 	}
-	if token != "" { // no token works for a public releases repo
+	if token != "" { // no token works for a public repo
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	req.Header.Set("Accept", accept)
@@ -163,9 +164,9 @@ func (g GitHubReleases) CheckAccess(ctx context.Context, token string) error {
 }
 
 // Latest implements Source. It lists recent releases and picks the highest
-// version whose tag starts with TagPrefix, because one releases repo serves
-// several apps (antro-v0.2.0, studio-v0.3.0, ...). The returned Version has
-// the prefix removed.
+// version whose tag starts with TagPrefix (empty for antro's own v0.3.6 tags;
+// a shared repo would use e.g. antro-v0.2.0). The returned Version has the
+// prefix removed. ParseVersion accepts a leading "v".
 func (g GitHubReleases) Latest(ctx context.Context, token string, prerelease bool) (Release, error) {
 	resp, err := g.get(ctx, token, "/repos/"+g.Repo+"/releases?per_page=100", "application/vnd.github+json")
 	if isStatus(err, 404) || isStatus(err, 403) {

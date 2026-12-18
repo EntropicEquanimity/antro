@@ -1,4 +1,4 @@
-// Package update keeps antro up to date from releases of its private GitHub
+// Package update keeps antro up to date from releases of its own GitHub
 // repo (docs/SPEC.md §15.1). Where builds come from (Source), how files are
 // swapped (Files) and when to install (Mode) are separate so each can change.
 package update
