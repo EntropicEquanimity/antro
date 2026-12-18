@@ -10,7 +10,7 @@ Status: M0, M1 (YouTube), U1 (self-update) and M2 (content items, posts, Create 
 
 ## Install on Windows (desktop shortcut + start at sign-in)
 
-**Most people:** download `AntroSetup.exe` from the newest release on this repo's [Releases page](https://github.com/EntropicEquanimity/antro/releases/latest) and open it. It needs no admin rights and no terminal; it installs antro (to `D:\antro` if it is already there, otherwise your user programs folder), adds Start menu and desktop icons, can start antro at sign-in, and opens the dashboard. Windows may say "Windows protected your PC" because the file is not code-signed: **More info**, then **Run anyway**. Uninstall from Windows Settings, Apps; your data in `%APPDATA%\antro` is kept. The plain-language guide for both apps is `docs/releases-README.md`, which the release workflow copies to the front page of the `antro-releases` repo (it also hosts the privacy and terms pages).
+**Most people:** download `AntroSetup.exe` from the newest release on this repo's [Releases page](https://github.com/EntropicEquanimity/antro/releases/latest) and open it. It needs no admin rights and no terminal; it installs antro (to `D:\antro` if it is already there, otherwise your user programs folder), adds Start menu and desktop icons, can start antro at sign-in, and opens the dashboard. Windows may say "Windows protected your PC" because the file is not code-signed: **More info**, then **Run anyway**. Uninstall from Windows Settings, Apps; your data in `%APPDATA%\antro` is kept. The plain-language guide for both apps is `docs/releases-README.md`, which is also the front page of the `antro-releases` repo (that repo also hosts the privacy and terms pages). Copy changes to it there by hand.
 
 By hand (developers):
 
@@ -73,7 +73,6 @@ antro updates itself from signed builds in this repo's releases (`EntropicEquani
 
 One-time GitHub setup (repo antro → Settings → Secrets and variables → Actions):
 - Run `antro release-key` and add its two values: secret `SIGNING_KEY` and variable `RELEASE_PUBKEY`.
-- Optional, temporary: `RELEASES_TOKEN`, a fine-grained token with **Contents: read and write** on `antro-releases`. While it is set, the workflow also copies each release there for older installs that still check that repo, and keeps that repo's front page current. Delete the secret and the two workflow steps once installs are on a newer version.
 
 On the PC, in **Settings → Updates**, pick when to install: tell me (default: "Update ready" appears in the top bar and you click Install), automatically when idle, or off.
 
