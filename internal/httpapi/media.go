@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -64,7 +65,9 @@ func (d Deps) receiveMedia(w http.ResponseWriter, r *http.Request) {
 // safeName keeps a file name usable on Windows: no folders, no reserved
 // characters, at most 120 characters.
 func safeName(s string) string {
-	s = filepath.Base(strings.ReplaceAll(s, `\`, "/"))
+	// path.Base, not filepath.Base: on Windows filepath.Base reads "a:" as a
+	// drive and drops it, so "a:b.png" would lose its "a".
+	s = path.Base(strings.ReplaceAll(s, `\`, "/"))
 	if s == "." || s == "/" {
 		return ""
 	}
