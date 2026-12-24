@@ -65,6 +65,7 @@ type AccountCard struct {
 	Followers, Views, Posts   float64
 	FollowerLabel, PostsLabel string
 	HasStats                  bool
+	HasViews                  bool // the platform reported views, even 0
 	LastSync                  *time.Time
 	CanUpload                 bool
 	Manual                    bool   // posts are made by hand (X, TikTok)

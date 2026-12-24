@@ -34,6 +34,17 @@ type fakeYT struct {
 	thumbnailCT string
 	updated     []video
 	srv         *httptest.Server
+
+	// Set before calling AccountStats to give the channel an uploads playlist.
+	totals       string // channel statistics JSON; "" = 1500 views, 7 videos
+	uploads      []upload
+	failPlaylist bool
+}
+
+// upload is one video in the fake channel's uploads playlist.
+type upload struct {
+	id, privacy string
+	views       int
 }
 
 func newFake(t *testing.T) *fakeYT {
@@ -44,13 +55,50 @@ func newFake(t *testing.T) *fakeYT {
 			w.WriteHeader(400)
 			return
 		}
-		io.WriteString(w, `{"items":[{"id":"UC123","snippet":{"title":"Dev Channel","customUrl":"@dev","thumbnails":{"default":{"url":"https://img/a.jpg"}}},"statistics":{"viewCount":"1500","subscriberCount":"42","videoCount":"7"}}]}`)
+		totals := f.totals
+		if totals == "" {
+			totals = `{"viewCount":"1500","subscriberCount":"42","videoCount":"7"}`
+		}
+		details := ""
+		if f.uploads != nil {
+			details = `,"contentDetails":{"relatedPlaylists":{"uploads":"UU123"}}`
+		}
+		io.WriteString(w, `{"items":[{"id":"UC123","snippet":{"title":"Dev Channel","customUrl":"@dev","thumbnails":{"default":{"url":"https://img/a.jpg"}}},"statistics":`+totals+details+`}]}`)
+	})
+	mux.HandleFunc("GET /yt/playlistItems", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if f.failPlaylist {
+			w.WriteHeader(403)
+			io.WriteString(w, `{"error":{"message":"quota","errors":[{"reason":"quotaExceeded"}]}}`)
+			return
+		}
+		if q.Get("playlistId") != "UU123" || q.Get("maxResults") != "50" || q.Get("part") != "status,contentDetails" {
+			w.WriteHeader(400)
+			return
+		}
+		start, _ := strconv.Atoi(q.Get("pageToken"))
+		end := min(start+50, len(f.uploads))
+		var items []string
+		for _, u := range f.uploads[start:end] {
+			items = append(items, fmt.Sprintf(`{"status":{"privacyStatus":%q},"contentDetails":{"videoId":%q}}`, u.privacy, u.id))
+		}
+		next := ""
+		if end < len(f.uploads) {
+			next = strconv.Itoa(end)
+		}
+		fmt.Fprintf(w, `{"nextPageToken":%q,"items":[%s]}`, next, strings.Join(items, ","))
 	})
 	mux.HandleFunc("GET /yt/videos", func(w http.ResponseWriter, r *http.Request) {
 		ids := strings.Split(r.URL.Query().Get("id"), ",")
 		var items []string
 		for _, id := range ids {
-			items = append(items, fmt.Sprintf(`{"id":%q,"statistics":{"viewCount":"10","likeCount":"2","commentCount":"1"}}`, id))
+			views := 10
+			for _, u := range f.uploads {
+				if u.id == id {
+					views = u.views
+				}
+			}
+			items = append(items, fmt.Sprintf(`{"id":%q,"statistics":{"viewCount":"%d","likeCount":"2","commentCount":"1"}}`, id, views))
 		}
 		io.WriteString(w, `{"items":[`+strings.Join(items, ",")+`]}`)
 	})
@@ -199,6 +247,59 @@ func TestDiscoverAndStats(t *testing.T) {
 		t.Fatalf("%v %d", err, len(snaps))
 	}
 	if use["default"] != 2+3 { // 2 channels.list + 3 batched videos.list
+		t.Fatalf("units %v", use)
+	}
+}
+
+func TestChannelCountsPublicUploads(t *testing.T) {
+	const zero = `{"viewCount":"0","subscriberCount":"0","videoCount":"0"}`
+	many := make([]upload, 201)
+	for i := range many {
+		many[i] = upload{"m" + strconv.Itoa(i), "public", 100}
+	}
+	cases := []struct {
+		name         string
+		totals       string
+		uploads      []upload
+		failPlaylist bool
+		videos       float64
+		views        float64
+		units        int
+	}{
+		{name: "lagging totals", totals: zero, uploads: []upload{{"pub", "public", 251}, {"hidden", "private", 9}}, videos: 1, views: 251, units: 3},
+		{name: "totals larger", uploads: []upload{{"pub", "public", 251}}, videos: 7, views: 1500, units: 3},
+		{name: "playlist fails", totals: zero, uploads: []upload{{"pub", "public", 251}}, failPlaylist: true, videos: 0, views: 0, units: 2},
+		{name: "200 uploads", totals: zero, uploads: many[:200], videos: 200, views: 20000, units: 1 + 4 + 4},
+		{name: "more than 200 uploads", uploads: many, videos: 7, views: 1500, units: 1 + 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			y, f, _, use := setup(t)
+			f.totals, f.uploads, f.failPlaylist = tc.totals, tc.uploads, tc.failPlaylist
+			_, snap, err := y.AccountStats(context.Background(), platform.Session{Client: f.srv.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := snap.Values[platform.MetricPosts]; got != tc.videos {
+				t.Errorf("videos = %v, want %v", got, tc.videos)
+			}
+			if got := snap.Values[platform.MetricViews]; got != tc.views {
+				t.Errorf("views = %v, want %v", got, tc.views)
+			}
+			if use["default"] != tc.units {
+				t.Errorf("units = %d, want %d", use["default"], tc.units)
+			}
+		})
+	}
+}
+
+func TestDiscoverDoesNotReadUploads(t *testing.T) {
+	y, f, _, use := setup(t)
+	f.uploads = []upload{{"pub", "public", 251}}
+	if _, err := y.Discover(context.Background(), f.srv.Client()); err != nil {
+		t.Fatal(err)
+	}
+	if use["default"] != 1 {
 		t.Fatalf("units %v", use)
 	}
 }

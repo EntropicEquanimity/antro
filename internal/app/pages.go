@@ -78,12 +78,13 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 				manual := pl != nil && pl.Mode() == platform.Manual
 				e, isExp := exp[v.ID]
 				f, fok := v.Stats[platform.MetricFollowers]
+				viewCount, vok := v.Stats[platform.MetricViews]
 				ac := web.AccountCard{
 					ID: v.ID, BrandID: v.BrandID, Platform: v.Platform, PlatformName: v.PlatformName,
 					Name: v.DisplayName, Handle: v.Handle, Avatar: v.AvatarURL,
 					Status: v.Status, StatusLabel: statusLabels[v.Status],
 					FollowerLabel: followerLabel(v.Platform), PostsLabel: postsLabel(v.Platform),
-					Followers: f, Views: v.Stats[platform.MetricViews], Posts: v.Stats[platform.MetricPosts], HasStats: fok,
+					Followers: f, Views: viewCount, Posts: v.Stats[platform.MetricPosts], HasStats: fok, HasViews: vok,
 					LastSync: v.LastSyncAt, CanUpload: (canPub || manual) && v.Status == store.StatusConnected, Manual: manual,
 				}
 				if isExp {

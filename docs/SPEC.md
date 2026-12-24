@@ -339,7 +339,7 @@ Values marked **(verify)** come from current docs but must be checked against th
 - **Scheduling:** platform-held. Upload as `private` with `status.publishAt`; YouTube makes it public at that time.
 - **Quota (verified 2026-12-04, [Google's table](https://developers.google.com/youtube/v3/determine_quota_cost), updated 2026-12-03):** `videos.insert` and `search.list` each have their own bucket of **100 calls a day**; everything else shares **10,000 units a day** (`videos.update` 50, `thumbnails.set` 50, `videos.list`/`channels.list` 1). All reset at midnight Pacific. So both channels together can upload up to 100 videos a day. antro tracks every bucket in `api_usage` before calling, shows them on the Accounts page, and refuses a call that would go over with a clear "quota used up until …" message.
 - **Release and cancel:** a scheduled video can only be scheduled to go **public** (YouTube's `publishAt` rule); antro blocks other combinations at validation. Cancelling a scheduled release sets the video to private with no release time; antro never deletes a video.
-- **Stats:** subscribers, total views, video count (`channels.list`, every 6 hours since M1); per-video views, likes, comments (`videos.list`, 50 per call); watch time and views over time (Analytics API, M5).
+- **Stats:** subscribers, total views, video count (`channels.list`, every 6 hours since M1; YouTube updates the channel's video and view totals late, so the public uploads are counted too, up to 200, via `playlistItems.list` and `videos.list`, and the larger number is kept); per-video views, likes, comments (`videos.list`, 50 per call); watch time and views over time (Analytics API, M5).
 
 ### 7.2 Instagram (auto)
 

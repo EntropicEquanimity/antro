@@ -201,7 +201,7 @@ func (*YouTube) AuthOptions() []oauth2.AuthCodeOption {
 
 // Discover implements platform.OAuthConnector: the channel the sign-in chose.
 func (y *YouTube) Discover(ctx context.Context, c *http.Client) ([]platform.AccountInfo, error) {
-	info, _, err := y.channel(ctx, c)
+	info, _, _, err := y.channel(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -225,16 +225,23 @@ type channelList struct {
 			SubscriberCount string `json:"subscriberCount"`
 			VideoCount      string `json:"videoCount"`
 		} `json:"statistics"`
+		ContentDetails struct {
+			RelatedPlaylists struct {
+				Uploads string `json:"uploads"`
+			} `json:"relatedPlaylists"`
+		} `json:"contentDetails"`
 	} `json:"items"`
 }
 
-func (y *YouTube) channel(ctx context.Context, c *http.Client) (platform.AccountInfo, platform.Snapshot, error) {
+// channel returns the signed-in channel, its totals and the id of its uploads
+// playlist.
+func (y *YouTube) channel(ctx context.Context, c *http.Client) (platform.AccountInfo, platform.Snapshot, string, error) {
 	var out channelList
-	if err := y.get(ctx, c, "/channels?part=snippet,statistics&mine=true", &out); err != nil {
-		return platform.AccountInfo{}, platform.Snapshot{}, err
+	if err := y.get(ctx, c, "/channels?part=snippet,statistics,contentDetails&mine=true", &out); err != nil {
+		return platform.AccountInfo{}, platform.Snapshot{}, "", err
 	}
 	if len(out.Items) == 0 {
-		return platform.AccountInfo{}, platform.Snapshot{}, errors.New("the account you signed in with has no YouTube channel of its own. If your channel is a Brand Account, pick the channel (not your personal account) in Google's chooser; a Personal-mode Google app can't do that, so use an External app with you as a test user")
+		return platform.AccountInfo{}, platform.Snapshot{}, "", errors.New("the account you signed in with has no YouTube channel of its own. If your channel is a Brand Account, pick the channel (not your personal account) in Google's chooser; a Personal-mode Google app can't do that, so use an External app with you as a test user")
 	}
 	ch := out.Items[0]
 	avatar := ""
@@ -250,12 +257,74 @@ func (y *YouTube) channel(ctx context.Context, c *http.Client) (platform.Account
 		platform.MetricViews:     num(ch.Statistics.ViewCount),
 		platform.MetricPosts:     num(ch.Statistics.VideoCount),
 	}}
+	return info, snap, ch.ContentDetails.RelatedPlaylists.Uploads, nil
+}
+
+// AccountStats implements platform.StatsSource. YouTube updates a channel's
+// video and view totals long after a video goes public, so the public uploads
+// are counted too and the larger number wins.
+func (y *YouTube) AccountStats(ctx context.Context, s platform.Session) (platform.AccountInfo, platform.Snapshot, error) {
+	info, snap, uploads, err := y.channel(ctx, s.Client)
+	if err != nil {
+		return info, snap, err
+	}
+	if videos, views, ok := y.countUploads(ctx, s, uploads); ok {
+		snap.Values[platform.MetricPosts] = max(snap.Values[platform.MetricPosts], videos)
+		snap.Values[platform.MetricViews] = max(snap.Values[platform.MetricViews], views)
+	}
 	return info, snap, nil
 }
 
-// AccountStats implements platform.StatsSource.
-func (y *YouTube) AccountStats(ctx context.Context, s platform.Session) (platform.AccountInfo, platform.Snapshot, error) {
-	return y.channel(ctx, s.Client)
+// maxUploadPages bounds the quota spent counting uploads: 4 pages of 50.
+const maxUploadPages = 4
+
+// countUploads counts the public videos in the uploads playlist and sums their
+// views. ok is false when the count would be partial: a call failed, or the
+// channel has more uploads than are read.
+func (y *YouTube) countUploads(ctx context.Context, s platform.Session, playlist string) (videos, views float64, ok bool) {
+	if playlist == "" {
+		return 0, 0, false
+	}
+	var ids []string
+	token := ""
+	for page := 0; page == 0 || token != ""; page++ {
+		if page == maxUploadPages {
+			return 0, 0, false
+		}
+		var res struct {
+			NextPageToken string `json:"nextPageToken"`
+			Items         []struct {
+				Status struct {
+					PrivacyStatus string `json:"privacyStatus"`
+				} `json:"status"`
+				ContentDetails struct {
+					VideoID string `json:"videoId"`
+				} `json:"contentDetails"`
+			} `json:"items"`
+		}
+		q := url.Values{"part": {"status,contentDetails"}, "maxResults": {"50"}, "playlistId": {playlist}}
+		if token != "" {
+			q.Set("pageToken", token)
+		}
+		if err := y.get(ctx, s.Client, "/playlistItems?"+q.Encode(), &res); err != nil {
+			return 0, 0, false
+		}
+		// mine=true also lists private and scheduled videos: those don't count.
+		for _, it := range res.Items {
+			if it.Status.PrivacyStatus == "public" {
+				ids = append(ids, it.ContentDetails.VideoID)
+			}
+		}
+		token = res.NextPageToken
+	}
+	stats, err := y.PostStats(ctx, s, ids)
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, v := range stats {
+		views += v.Values[platform.MetricViews]
+	}
+	return float64(len(ids)), views, true
 }
 
 // PostStats implements platform.StatsSource, 50 videos per call.

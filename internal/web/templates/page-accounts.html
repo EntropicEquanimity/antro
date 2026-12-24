@@ -77,7 +77,7 @@
       <div><b>{{.Name}}</b> <span class="muted">{{.Handle}}</span></div>
       <div class="small muted">{{.PlatformName}} · <span class="st st-{{.Status}}">{{.StatusLabel}}</span>{{if .LastSync}} · synced {{local .LastSync}}{{end}}</div>
       {{if .Expiry}}<div class="small {{if .Expiring}}err{{else}}muted{{end}}">{{.Expiry}}{{if not .Expiring}} <a href="/setup">Stop this</a>{{end}}</div>{{end}}
-      {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> {{.FollowerLabel}}</span>{{if .Views}}<span><b>{{num .Views}}</b> views</span>{{end}}<span><b>{{num .Posts}}</b> {{.PostsLabel}}</span></div>{{end}}
+      {{if .HasStats}}<div class="stats"><span><b>{{num .Followers}}</b> {{.FollowerLabel}}</span>{{if .HasViews}}<span><b>{{num .Views}}</b> views</span>{{end}}<span><b>{{num .Posts}}</b> {{.PostsLabel}}</span></div>{{end}}
     </div>
     <div class="acct-actions">
       {{if and (not .Manual) (or (eq .Status "needs_reauth") (eq .Status "not_connected") .Expiring)}}<button class="btn primary" data-reconnect-id="{{.ID}}" data-connect="{{.Platform}}" data-brand="{{.BrandID}}">Reconnect</button>{{end}}
