@@ -48,3 +48,22 @@ func TestAccountsPageViewsPresence(t *testing.T) {
 		t.Fatalf("HasViews = %v", has)
 	}
 }
+
+// The sign-in callback hands its sentences to the Accounts page in the address.
+func TestAccountsPageSignInMessages(t *testing.T) {
+	cfg := config.Default()
+	cfg.Data.Dir = t.TempDir()
+	cfg.Data.MediaDir = cfg.Data.Dir + "/media"
+	a, err := New(context.Background(), cfg, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	data, err := a.accountsPage(nil)(httptest.NewRequest("GET", "/accounts?connected=Done.&warning=Careful.", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := data.(web.AccountsPage); p.Notice != "Done." || p.Warning != "Careful." {
+		t.Fatalf("notice %q, warning %q", p.Notice, p.Warning)
+	}
+}

@@ -159,9 +159,18 @@ func (s *Service) StartConnect(ctx context.Context, platformID, brandID string) 
 	return cfg.AuthCodeURL(state, opts...), nil
 }
 
+// Connected is an account as a finished sign-in left it. The platform's sign-in
+// window decides which accounts come back, so they may not be the ones asked for.
+type Connected struct {
+	store.Account
+	Previous         string // its status before this sign-in; "" = the account is new
+	RequestedBrandID string // the brand the sign-in was started from
+}
+
 // FinishConnect completes a sign-in from the OAuth callback. It creates the
-// account (or reconnects it if that channel/page was connected before).
-func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]store.Account, error) {
+// account (or reconnects it, in its own brand, if that channel/page was
+// connected before).
+func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]Connected, error) {
 	s.mu.Lock()
 	p, ok := s.pending[state]
 	delete(s.pending, state)
@@ -214,7 +223,7 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 		return nil, errors.New("the sign-in did not give access to any account; try again and tick the accounts or Pages to connect in the sign-in window")
 	}
 	now := s.o.Clock.Now()
-	var out []store.Account
+	var out []Connected
 	for _, g := range grants {
 		info := g.Account
 		a, err := s.o.Store.Accounts().FindByPlatformID(ctx, g.Platform, info.PlatformAccountID)
@@ -225,6 +234,7 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 		if isNew {
 			a = store.Account{ID: id.New(), BrandID: p.brandID, Platform: g.Platform, Mode: string(platform.Auto)}
 		}
+		previous := a.Status
 		a.PlatformAccountID, a.Handle, a.DisplayName, a.AvatarURL = info.PlatformAccountID, info.Handle, info.DisplayName, info.AvatarURL
 		a.Status, a.ConnectedAt = store.StatusConnected, &now
 		if isNew {
@@ -245,7 +255,7 @@ func (s *Service) FinishConnect(ctx context.Context, state, code string) ([]stor
 		}
 		s.log(ctx, "person", verb, a, fmt.Sprintf("%s %s %s", verb, a.Platform, a.DisplayName))
 		s.o.Bus.Publish(events.Event{Type: "account." + verb, At: now, Actor: "person", Data: a.ID})
-		out = append(out, a)
+		out = append(out, Connected{Account: a, Previous: previous, RequestedBrandID: p.brandID})
 	}
 	return out, nil
 }

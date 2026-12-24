@@ -25,7 +25,7 @@ func (a *App) accountsPage(apps []httpapi.AppDef) func(*http.Request) (any, erro
 	return func(r *http.Request) (any, error) {
 		ctx := r.Context()
 		prefs := httpapi.LoadPrefs(ctx, a.Store)
-		p := web.AccountsPage{Notice: r.URL.Query().Get("connected"), Error: r.URL.Query().Get("error"), Zone: a.Cfg.Location().String(),
+		p := web.AccountsPage{Notice: r.URL.Query().Get("connected"), Warning: r.URL.Query().Get("warning"), Error: r.URL.Query().Get("error"), Zone: a.Cfg.Location().String(),
 			Reconnect: r.URL.Query().Get("reconnect"), Published: prefs.GooglePublished, ShowMeta: prefs.Uses("instagram") || prefs.Uses("facebook")}
 		exp := map[string]expiring{}
 		for _, e := range a.expiringSignIns(ctx) {
