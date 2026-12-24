@@ -130,9 +130,13 @@ func setup(t *testing.T) (*Service, *fakeProvider, store.Store) {
 	return s, f, db
 }
 
-func connect(t *testing.T, s *Service) []store.Account {
+func connect(t *testing.T, s *Service) []Connected {
+	return connectTo(t, s, "brand-a")
+}
+
+func connectTo(t *testing.T, s *Service, brandID string) []Connected {
 	ctx := context.Background()
-	u, err := s.StartConnect(ctx, "tube", "brand-a")
+	u, err := s.StartConnect(ctx, "tube", brandID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +225,33 @@ func TestConnectSessionRefreshAndReauth(t *testing.T) {
 	}
 	if _, err := db.Credentials().Get(ctx, a.ID, CredOAuth); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("credentials should be gone")
+	}
+}
+
+// The platform's sign-in window decides which account comes back, so the result
+// says whether it was already in antro and where the sign-in was started.
+func TestConnectReportsExistingAccounts(t *testing.T) {
+	s, _, db := setup(t)
+	ctx := context.Background()
+	got := connectTo(t, s, "brand-a")[0]
+	if got.Previous != "" || got.RequestedBrandID != "brand-a" || got.BrandID != "brand-a" {
+		t.Fatalf("new: %+v", got)
+	}
+	got = connectTo(t, s, "brand-b")[0]
+	if got.Previous != store.StatusConnected || got.RequestedBrandID != "brand-b" || got.BrandID != "brand-a" {
+		t.Fatalf("already under another brand: %+v", got)
+	}
+	a, err := db.Accounts().Get(ctx, got.ID)
+	if err != nil || a.BrandID != "brand-a" {
+		t.Fatalf("must stay in its brand: %+v %v", a, err)
+	}
+	a.Status = store.StatusNotConnected
+	if err := db.Accounts().Update(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	got = connectTo(t, s, "brand-b")[0]
+	if got.Previous != store.StatusNotConnected || got.Status != store.StatusConnected || got.BrandID != "brand-a" {
+		t.Fatalf("disconnected earlier: %+v", got)
 	}
 }
 

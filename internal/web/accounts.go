@@ -9,6 +9,7 @@ import (
 // fills it from the services; the template only formats it.
 type AccountsPage struct {
 	Notice, Error string
+	Warning       string // a sign-in that did not do what was asked
 	Apps          []AppCard
 	Brands        []BrandCard
 	Quota         []QuotaCard

@@ -1,4 +1,5 @@
-{{if .Notice}}<div class="banner ok-banner">Connected <b>{{.Notice}}</b>.</div>{{end}}
+{{if .Notice}}<div class="banner ok-banner">{{.Notice}}</div>{{end}}
+{{if .Warning}}<div class="banner warn-banner">{{.Warning}}</div>{{end}}
 {{if .Reconnect}}<div class="banner" id="reconnect-note" data-reconnect="{{.Reconnect}}">Opening Google to reconnect your channel…</div>{{end}}
 {{if .Error}}<div class="banner err-banner">{{.Error}}</div>{{end}}
 

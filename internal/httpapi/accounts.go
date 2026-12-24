@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/content"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/posts"
@@ -24,7 +25,7 @@ import (
 // AccountsService is what the accounts endpoints need (accounts.Service).
 type AccountsService interface {
 	StartConnect(ctx context.Context, platformID, brandID string) (string, error)
-	FinishConnect(ctx context.Context, state, code string) ([]store.Account, error)
+	FinishConnect(ctx context.Context, state, code string) ([]accounts.Connected, error)
 	Sync(ctx context.Context, accountID string) error
 	Disconnect(ctx context.Context, accountID string) error
 	AddManual(ctx context.Context, platformID, brandID, handle, displayName string) (store.Account, error)
@@ -251,10 +252,10 @@ func (d Deps) connectAccount(w http.ResponseWriter, r *http.Request) {
 
 func (d Deps) oauthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	back := func(key, msg string) {
+	back := func(params url.Values) {
 		// Go back to the dashboard's own address: the callback may have arrived
 		// on "localhost", where the browser has no dashboard sign-in.
-		target := "/accounts?" + url.Values{key: {msg}}.Encode()
+		target := "/accounts?" + params.Encode()
 		if h, port, err := net.SplitHostPort(r.Host); err == nil && h != "127.0.0.1" {
 			target = "http://127.0.0.1:" + port + target
 		}
@@ -265,20 +266,86 @@ func (d Deps) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		if e != "access_denied" {
 			msg = "Sign-in failed: " + e
 		}
-		back("error", msg)
+		back(url.Values{"error": {msg}})
 		return
 	}
 	accts, err := d.Accounts.FinishConnect(r.Context(), q.Get("state"), q.Get("code"))
 	if err != nil {
 		d.Log.Warn("connect failed", "provider", r.PathValue("provider"), "err", err)
-		back("error", err.Error())
+		back(url.Values{"error": {err.Error()}})
 		return
 	}
-	names := make([]string, len(accts))
-	for i, a := range accts {
-		names[i] = a.DisplayName
+	done, warn := d.connectMessages(r.Context(), accts)
+	params := url.Values{}
+	if done != "" {
+		params.Set("connected", done)
 	}
-	back("connected", strings.Join(names, ", "))
+	if warn != "" {
+		params.Set("warning", warn)
+	}
+	back(params)
+}
+
+// brandAccountHint explains why Google's chooser can be hard to read.
+const brandAccountHint = "Google's list shows a Brand Account channel under the Brand Account's name, which can differ from the channel's name (see myaccount.google.com/brandaccounts)."
+
+// connectMessages says what a sign-in did: done for accounts now in the brand
+// it was started from, warn for ones that belong to another brand.
+func (d Deps) connectMessages(ctx context.Context, accts []accounts.Connected) (done, warn string) {
+	brand := func(id string) string {
+		if b, err := d.Store.Brands().Get(ctx, id); err == nil {
+			return b.Name
+		}
+		return "another brand"
+	}
+	added := false // something is in the requested brand after this sign-in
+	for _, a := range accts {
+		added = added || a.BrandID == a.RequestedBrandID
+	}
+	var ok, elsewhere []string
+	youtube, newYouTube := false, false
+	for _, a := range accts {
+		name := a.DisplayName
+		if a.Handle != "" {
+			name += " (" + a.Handle + ")"
+		}
+		switch {
+		case a.BrandID != a.RequestedBrandID:
+			from := "The sign-in"
+			if a.Platform == "youtube" {
+				from, youtube = "Google", true
+			}
+			state, outcome := "", "Its sign-in was refreshed and "
+			if a.Previous == store.StatusNotConnected {
+				state, outcome = " (it was disconnected there and kept for its post history)", "This sign-in connected it under "+brand(a.BrandID)+" again, and "
+			}
+			if added {
+				outcome += "it was not added to "
+			} else {
+				outcome += "nothing was added to "
+			}
+			elsewhere = append(elsewhere, from+" returned "+name+", which already belongs to "+brand(a.BrandID)+state+". "+outcome+brand(a.RequestedBrandID)+".")
+		case a.Previous == "":
+			newYouTube = newYouTube || a.Platform == "youtube"
+			ok = append(ok, "Connected "+name+" to "+brand(a.BrandID)+".")
+		default:
+			ok = append(ok, "Reconnected "+name+" under "+brand(a.BrandID)+".")
+		}
+	}
+	if newYouTube {
+		ok = append(ok, "Not the channel you meant? Disconnect it and press Connect again.", brandAccountHint)
+	}
+	if len(elsewhere) > 0 && !added {
+		if youtube {
+			elsewhere = append(elsewhere, "Try again and pick the other channel in Google's window.")
+		} else {
+			elsewhere = append(elsewhere, "Try again and pick the other account in the sign-in window.")
+		}
+	}
+	if youtube {
+		elsewhere = append(elsewhere, brandAccountHint)
+	}
+	return strings.Join(ok, " "), strings.Join(elsewhere, " ")
 }
 
 func (d Deps) syncAccount(w http.ResponseWriter, r *http.Request) {

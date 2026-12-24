@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/EntropicEquanimity/antro/internal/accounts"
 	"github.com/EntropicEquanimity/antro/internal/clock"
 	"github.com/EntropicEquanimity/antro/internal/platform"
 	"github.com/EntropicEquanimity/antro/internal/quota"
@@ -16,6 +18,7 @@ import (
 
 type fakeAccounts struct {
 	finishErr error
+	finished  []accounts.Connected
 	secrets   map[string][]byte
 }
 
@@ -25,11 +28,11 @@ func (f *fakeAccounts) StartConnect(_ context.Context, p, b string) (string, err
 	}
 	return "https://accounts.example/auth?state=s", nil
 }
-func (f *fakeAccounts) FinishConnect(_ context.Context, state, code string) ([]store.Account, error) {
+func (f *fakeAccounts) FinishConnect(_ context.Context, state, code string) ([]accounts.Connected, error) {
 	if f.finishErr != nil {
 		return nil, f.finishErr
 	}
-	return []store.Account{{DisplayName: "Dev Channel"}}, nil
+	return f.finished, nil
 }
 func (f *fakeAccounts) Sync(context.Context, string) error       { return quota.ErrExceeded }
 func (f *fakeAccounts) Disconnect(context.Context, string) error { return nil }
@@ -55,8 +58,10 @@ func call(d Deps, method, path, body string) *httptest.ResponseRecorder {
 
 func TestAccountsEndpoints(t *testing.T) {
 	taipei, _ := time.LoadLocation("Asia/Taipei")
-	fa := &fakeAccounts{secrets: map[string][]byte{}}
-	d := Deps{Port: 7373, Store: fakeStore{}, Accounts: fa, Location: taipei,
+	fa := &fakeAccounts{secrets: map[string][]byte{}, finished: []accounts.Connected{
+		connected("youtube", "Dev Channel", "", "brand-a", "brand-a", ""),
+	}}
+	d := Deps{Port: 7373, Store: brandNames{}, Accounts: fa, Location: taipei,
 		Clock: clock.NewFake(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)),
 		Apps: []AppDef{{Name: "google-oauth-client", Label: "Google", Check: func(b []byte) error {
 			if !strings.Contains(string(b), "installed") {
@@ -77,7 +82,7 @@ func TestAccountsEndpoints(t *testing.T) {
 	}
 
 	w = call(d, "GET", "/oauth/google/callback?state=s&code=c", "")
-	if w.Code != 303 || w.Header().Get("Location") != "/accounts?connected=Dev+Channel" {
+	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/accounts?connected=Connected+Dev+Channel+to+Alpha.") {
 		t.Fatalf("callback: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	w = call(d, "GET", "/oauth/google/callback?error=access_denied", "")
@@ -140,4 +145,62 @@ func TestBrandEndpoints(t *testing.T) {
 
 func (f *fakeAccounts) AddManual(_ context.Context, platformID, brandID, handle, _ string) (store.Account, error) {
 	return store.Account{ID: "m1", Platform: platformID, BrandID: brandID, Handle: handle, Status: store.StatusConnected, Mode: "manual"}, nil
+}
+
+type brandNames struct{ fakeStore }
+
+func (brandNames) Brands() store.BrandRepo { return brandRepo{} }
+
+type brandRepo struct{ store.BrandRepo }
+
+func (brandRepo) Get(_ context.Context, id string) (store.Brand, error) {
+	name, ok := map[string]string{"brand-a": "Alpha", "brand-b": "Beta"}[id]
+	if !ok {
+		return store.Brand{}, store.ErrNotFound
+	}
+	return store.Brand{ID: id, Name: name}, nil
+}
+
+func connected(platformID, name, handle, brandID, requested, previous string) accounts.Connected {
+	return accounts.Connected{Account: store.Account{Platform: platformID, DisplayName: name, Handle: handle, BrandID: brandID},
+		RequestedBrandID: requested, Previous: previous}
+}
+
+func TestOAuthCallbackSaysWhatWasConnected(t *testing.T) {
+	const brandName = " Google's list shows a Brand Account channel under the Brand Account's name, which can differ from the channel's name (see myaccount.google.com/brandaccounts)."
+	for _, c := range []struct {
+		name            string
+		accounts        []accounts.Connected
+		connected, warn string
+	}{
+		{"new channel", []accounts.Connected{connected("youtube", "Entropy", "@entropy", "brand-a", "brand-a", "")},
+			"Connected Entropy (@entropy) to Alpha. Not the channel you meant? Disconnect it and press Connect again." + brandName, ""},
+		{"reconnect", []accounts.Connected{connected("youtube", "Entropy", "@entropy", "brand-a", "brand-a", store.StatusNeedsReauth)},
+			"Reconnected Entropy (@entropy) under Alpha.", ""},
+		{"other brand", []accounts.Connected{connected("youtube", "Entropy", "@entropy", "brand-a", "brand-b", store.StatusConnected)},
+			"", "Google returned Entropy (@entropy), which already belongs to Alpha. Its sign-in was refreshed and nothing was added to Beta. Try again and pick the other channel in Google's window." + brandName},
+		{"disconnected, other brand", []accounts.Connected{connected("youtube", "Entropy", "", "brand-a", "brand-b", store.StatusNotConnected)},
+			"", "Google returned Entropy, which already belongs to Alpha (it was disconnected there and kept for its post history). This sign-in connected it under Alpha again, and nothing was added to Beta. Try again and pick the other channel in Google's window." + brandName},
+		{"several accounts", []accounts.Connected{
+			connected("facebook", "New Page", "", "brand-b", "brand-b", ""),
+			connected("instagram", "Mine", "@mine", "brand-b", "brand-b", store.StatusConnected),
+			connected("facebook", "Old Page", "", "brand-a", "brand-b", store.StatusConnected),
+		}, "Connected New Page to Beta. Reconnected Mine (@mine) under Beta.",
+			"The sign-in returned Old Page, which already belongs to Alpha. Its sign-in was refreshed and it was not added to Beta."},
+		{"only other brands, not YouTube", []accounts.Connected{connected("facebook", "Old Page", "", "brand-a", "brand-b", store.StatusConnected)},
+			"", "The sign-in returned Old Page, which already belongs to Alpha. Its sign-in was refreshed and nothing was added to Beta. Try again and pick the other account in the sign-in window."},
+	} {
+		fa := &fakeAccounts{finished: c.accounts}
+		w := call(Deps{Port: 7373, Store: brandNames{}, Accounts: fa}, "GET", "/oauth/google/callback?state=s&code=c", "")
+		u, err := url.Parse(w.Header().Get("Location"))
+		if w.Code != 303 || err != nil || u.Path != "/accounts" {
+			t.Fatalf("%s: %d %s", c.name, w.Code, w.Header().Get("Location"))
+		}
+		if got := u.Query().Get("connected"); got != c.connected {
+			t.Errorf("%s: connected\n got %q\nwant %q", c.name, got, c.connected)
+		}
+		if got := u.Query().Get("warning"); got != c.warn {
+			t.Errorf("%s: warning\n got %q\nwant %q", c.name, got, c.warn)
+		}
+	}
 }
